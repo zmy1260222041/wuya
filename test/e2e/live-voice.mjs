@@ -12,8 +12,8 @@ const init = () => {
     async setRemoteDescription() { this.connectionState = 'connected'; this.dc.readyState = 'open'; this.dc.onopen(); }
     close() { this.connectionState = 'closed'; } };
 };
-const gap = { kind: 'leap', nodes: ['N2', 'N5'], labels: ['瑞利散射', '天空是蓝的'], doubt: '无', sure: .9, derivable: true, answer: '波长越短散射越强，所以蓝光被散到各个方向', keys: ['波长'], ok: 'x', ask: '同样穿过大气，哪种颜色的光更容易被弹开？', hint: '白天抬头，最先进眼睛的是从哪边来的光？' };
-const OFFER = '需要我直接展示吗，还是先放下这个知识点？', LEAK = /散到各个方向|波长越短|散射越强/;
+const gap = { kind: 'leap', nodes: ['N2', 'N4'], labels: ['不能再拆的事实', '第一性原理'], doubt: '无', sure: .9, derivable: true, answer: '用这些事实自己重新往上推，每一步都有理由', keys: ['往上推'], ok: 'x', ask: '积木全拆散了，怎么才算搭出新东西？', hint: '照着图纸搭，和自己想着搭，差在哪？' };
+const OFFER = '需要我直接展示吗，还是先放下这个知识点？', LEAK = /往上推|每一步都有理由/;
 const { page: p, errs, close } = await open({ stub: false, init, mic: true }); const posts = [];
 const json = (r, j) => r.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: JSON.stringify(j) });
 await p.route('https://generativelanguage.googleapis.com/**', async r => {
@@ -33,13 +33,13 @@ try {
   assert(await p.evaluate(() => window.__live.mic?.readyState === 'live'), '麦克风轨道'); assert.equal(await p.getAttribute('#orb', 'aria-pressed'), 'true');
   console.log('语音会话', body.model, '工具', body.tools?.map(t => t.name).join(',')); assert.equal(body.tools.map(t => t.name).join(), 'next,check,hint,tell,park,point,go');
   // 示例图上先记着一处：一打开就问，屏幕上一行字，声音交给语音助手。他说“先放下”，助手调 park
-  const first = await until(async () => (await line()).q, '第一问'); assert(/瑞利散射/.test(first)); await until(async () => JSON.stringify(await sent('input')).includes(first), '第一问交给语音说出来'); await hears('先放下'); assert.match(await call('park', { q: 'G1' }), /放下/); await until(async () => (await line()).a === '好，先放下。', '放下');
+  const first = await until(async () => (await line()).q, '第一问'); assert(/不能再拆的事实/.test(first)); await until(async () => JSON.stringify(await sent('input')).includes(first), '第一问交给语音说出来'); await hears('先放下'); assert.match(await call('park', { q: 'G1' }), /放下/); await until(async () => (await line()).a === '好，先放下。', '放下');
   // 他开口：字幕出现；助手调用 next，由“脑”去看图找问题
-  await hears('帮我看看哪里没想清楚'); await until(async () => /没想清楚/.test((await line()).u), '字幕'); const res = await call('next'); console.log('回给语音模型', res.slice(0, 120)); assert(/哪种颜色/.test(res)); assert.equal((await line()).q, gap.ask);
-  assert(!LEAK.test(await all()) && !/最先进眼睛/.test(await all()), '答案或下一级提示泄露了');
+  await hears('帮我看看哪里没想清楚'); await until(async () => /没想清楚/.test((await line()).u), '字幕'); const res = await call('next'); console.log('回给语音模型', res.slice(0, 120)); assert(/积木全拆散/.test(res)); assert.equal((await line()).q, gap.ask);
+  assert(!LEAK.test(await all()) && !/照着图纸/.test(await all()), '答案或下一级提示泄露了');
   await hears(gap.ask, 'model'); await p.waitForTimeout(300); assert.equal((await line()).a, '', '助手念的就是屏幕上那句，不用再写一遍'); await p.screenshot({ path: shot('live') });
   // 要提示；停住以后征询也由它说出口；说“展示”，答案这时才出现，屏幕和声音是同一句
-  assert.match(await call('hint', { q: 'G9' }), /已经结束/); assert.match(await call('hint', { q: 'G2' }), /最先进眼睛/); assert.equal((await line()).q, gap.hint); await until(async () => (await line()).a === OFFER, '征询'); await until(async () => JSON.stringify(await sent('input')).includes(OFFER), '征询交给语音说出来'); assert(!LEAK.test(await all()), '他还没要，答案就出现了');
+  assert.match(await call('hint', { q: 'G9' }), /已经结束/); assert.match(await call('hint', { q: 'G2' }), /照着图纸/); assert.equal((await line()).q, gap.hint); await until(async () => (await line()).a === OFFER, '征询'); await until(async () => JSON.stringify(await sent('input')).includes(OFFER), '征询交给语音说出来'); assert(!LEAK.test(await all()), '他还没要，答案就出现了');
   await hears('展示'); assert(LEAK.test(await call('tell', { q: 'G2' }))); const r = await line(); assert.equal(r.q, gap.answer + '\n用你自己的话写到图上吧。'); assert.equal(r.a, '');
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('button')].filter(e => e.checkVisibility() && !e.closest('#top,#wheel,#toast')).map(e => e.id).join()), 'orb', '屏幕上没有别的按钮');
   await p.click('#orb'); await p.waitForTimeout(300); assert.equal(await p.getAttribute('#orb', 'aria-pressed'), 'false'); assert.deepEqual(await line(), { q: '', u: '', a: '' }); assert((await sent('interaction.complete')).length, '会话正常结束'); assert.equal(await p.evaluate(() => window.__live.pcs), 1);

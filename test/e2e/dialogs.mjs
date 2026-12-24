@@ -11,21 +11,21 @@ const page = async (name, f, o) => {
   try { await f(p, it, t); if (t.errs.length) { bad++; console.log('不通过', name, '页面报错\n     ', t.errs.join('\n      ')); } } catch (e) { bad++; console.log('不通过', name, '中途断了：' + e.message + (e.stack || '').split('\n').filter(l => /dialogs/.test(l))[0]); }
   await p.screenshot({ path: shot(name) }).catch(() => { }); t.errs.length = 0; await t.close();
 };
-const ANSWER = '敏感只影响看到的亮度，不能单独造成蓝色', HINT = '换一台相机来拍，拍到的天空是什么颜色？', ASK = '要是眼睛对蓝光不敏感，天空会变成什么颜色？', GAP = { kind: 'wrong', nodes: ['N3', 'N5'], labels: ['眼睛对蓝光敏感', '天空是蓝的'], doubt: '无', sure: .8, derivable: true, answer: ANSWER, keys: ['亮度'], ok: 'x', ask: ASK, hint: HINT };
+const ANSWER = '别人的做法也可以留下，只是要自己验证过', HINT = '大家都用筷子，你也用。这算不算照着做？', ASK = '要是别人的做法正好最好，「第一性原理」会让你怎么办？', GAP = { kind: 'wrong', nodes: ['N3', 'N4'], labels: ['不照着别人做', '第一性原理'], doubt: '无', sure: .8, derivable: true, answer: ANSWER, keys: ['验证'], ok: 'x', ask: ASK, hint: HINT };
 await jobs([
   () => page('b1', async (p, it) => { // 真适配器 + 假 Gemini 服务器
-    const seen = [], back = [[{ functionCall: { name: 'gap', args: GAP } }], [{ functionCall: { name: 'judge', args: { verdict: 'got', say: '对，颜色是光带来的，眼睛只管看见多亮。' } } }]];
+    const seen = [], back = [[{ functionCall: { name: 'gap', args: GAP } }], [{ functionCall: { name: 'judge', args: { verdict: 'got', say: '对，照着做也行，先自己想过它为什么行。' } } }]];
     await p.route(GEMINI, async r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H }); seen.push([r.request().url(), r.request().postData(), r.request().headers()]); const parts = back[seen.length - 1] || []; await r.fulfill({ status: 200, headers: { ...H, 'content-type': 'text/event-stream' }, body: sse([{ candidates: [{ content: { role: 'model', parts } }] }, { candidates: [{ content: { role: 'model', parts: [{ text: '无' }] }, finishReason: 'STOP' }], usageMetadata: {} }]) }); });
     const images = b => b.contents.flatMap(c => c.parts).filter(x => x.inlineData || x.inline_data).length, tools = b => JSON.stringify(b.tools), screen = () => p.evaluate(() => document.body.innerText + document.getElementById('line').textContent);
     await main(p, 'm => { m.ai.tutor.load(null); }');      // 示例图里先记好了一问，不清掉就用不着去看图
     await it('没打开时一个请求都没有', async () => { await p.clock.runFor(60000); assert.equal(seen.length, 0); });
     await it('打开：带着图和工具去问，回来的问题写在那一行', async () => {
       await p.click('#orb'); await until(p, async () => (await say(p)).q, '问题'); await p.clock.runFor(4000); assert.equal((await say(p)).q, ASK); assert.equal(seen.length, 1); const [url, body, h] = seen[0], b = JSON.parse(body); assert.match(url, /v1beta\/models\/.*streamGenerateContent/); assert(!/test-key/.test(url), 'key 写进了网址'); assert.equal(h['x-goog-api-key'], 'test-key');
-      assert(images(b) >= 1, '没有带图'); assert(/"gap"/.test(tools(b)), '没有带工具'); assert(JSON.stringify(b.systemInstruction || b.system_instruction).length > 500); assert(b.contents.some(c => c.parts.some(x => /N3[^]*N5/.test(x.text))), '没有带结构说明');
+      assert(images(b) >= 1, '没有带图'); assert(/"gap"/.test(tools(b)), '没有带工具'); assert(JSON.stringify(b.systemInstruction || b.system_instruction).length > 500); assert(b.contents.some(c => c.parts.some(x => /N3[^]*N4/.test(x.text))), '没有带结构说明');
     });
-    await it('答案和下一级提示不出现在屏幕上', async () => { const s = await screen(); assert(!s.includes(ANSWER) && !s.includes(HINT) && !/单独造成/.test(s)); });
+    await it('答案和下一级提示不出现在屏幕上', async () => { const s = await screen(); assert(!s.includes(ANSWER) && !s.includes(HINT) && !/自己验证过/.test(s)); });
     await it('写下想法、停笔：再发一次，判断想通了就说一句、把问题收起', async () => {
-      const [x, y] = await main(p, `async m => { const { screenBox } = await import('/src/camera.js'), b = screenBox(m.board.objs.find(o => o.k === 'text' && /敏感/.test(o.text)), m.cam); return [b[0], b[3] + 14]; }`); for (let i = 0; i < 6; i++) await p.evaluate(P => window.pen(P), [[x + i * 18, y], [x + i * 18 + 10, y + 12], [x + i * 18 + 4, y + 16]]); await p.clock.runFor(8000); await until(p, () => seen.length > 1, '第二次请求'); await until(p, async () => /颜色是光带来的/.test((await say(p)).a), '说想对了什么');
+      const [x, y] = await main(p, `async m => { const { screenBox } = await import('/src/camera.js'), b = screenBox(m.board.objs.find(o => o.k === 'text' && /不照着/.test(o.text)), m.cam); return [b[0], b[3] + 14]; }`); for (let i = 0; i < 6; i++) await p.evaluate(P => window.pen(P), [[x + i * 18, y], [x + i * 18 + 10, y + 12], [x + i * 18 + 4, y + 16]]); await p.clock.runFor(8000); await until(p, () => seen.length > 1, '第二次请求'); await until(p, async () => /先自己想过/.test((await say(p)).a), '说想对了什么');
       const s = await say(p); assert.equal(s.q, '', '想通了，问题还挂着'); assert.equal(seen.length, 2); const b = JSON.parse(seen[1][1]); assert(images(b) >= 1); assert(/"judge"/.test(tools(b)), '没有判断用的工具'); assert(await main(p, 'm => m.ai.tutor.gaps.some(g => g.state === "closed")'));
     });
     await it('关掉以后不再发', async () => { await p.click('#orb'); await p.evaluate(P => window.pen(P), [[500, 700], [540, 710], [580, 700]]); await p.clock.runFor(60000); assert.equal(seen.length, 2); });
