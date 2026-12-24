@@ -25,7 +25,7 @@ const KEEP = 30, WRONG = 30;      // 日志留几天；同一个网络一天最�
 /** 操作日志。只存“第几位访客、什么时候、做了什么”，动作都在 rules.js 的单子上，没有画面、文字和网络地址。
  *  一批动作存成一行：免费计划每天只能写十万行，写满了连看图都会停，所以每天收多少批也有上限 */
 export class Log extends Meter {
-  constructor(ctx, env) { super(ctx, env); for (const q of ['who (n INTEGER PRIMARY KEY, id TEXT UNIQUE, times INTEGER)', 'visit (sid TEXT PRIMARY KEY, who INTEGER, nth INTEGER, start INTEGER, last INTEGER, info TEXT, sum TEXT) WITHOUT ROWID', 'part (sid TEXT, k INTEGER, data TEXT, PRIMARY KEY (sid, k)) WITHOUT ROWID']) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + q); this.sql.exec('CREATE INDEX IF NOT EXISTS visit_start ON visit (start)'); }
+  constructor(ctx, env) { super(ctx, env); for (const q of ['who (n INTEGER PRIMARY KEY, id TEXT UNIQUE, times INTEGER)', 'visit (sid TEXT PRIMARY KEY, who INTEGER, nth INTEGER, start INTEGER, last INTEGER, info TEXT, sum TEXT) WITHOUT ROWID', 'part (sid TEXT, k INTEGER, data TEXT, PRIMARY KEY (sid, k)) WITHOUT ROWID']) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + q); this.sql.exec('CREATE INDEX IF NOT EXISTS visit_start ON visit (start)'); this.sql.exec('CREATE INDEX IF NOT EXISTS visit_who ON visit (who)'); }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
   /** 收一批。同一批送来两次（关页面时会补送）只记一次。返回 '' 或超了算谁的 */
   async add(ip, b, cap) {
@@ -38,11 +38,11 @@ export class Log extends Meter {
   }
   /** 他关掉了记录：把他的全删掉 */
   forget(id) { const w = this.one('SELECT n FROM who WHERE id = ?', id); if (!w) return; this.sql.exec('DELETE FROM part WHERE sid IN (SELECT sid FROM visit WHERE who = ?)', w.n); this.sql.exec('DELETE FROM visit WHERE who = ?', w.n); this.sql.exec('DELETE FROM who WHERE n = ?', w.n); }
-  /** 站主来看。right：密码对不对。试错太多次的那个网络，当天对的也不给看，不然等于没有上限 */
+  /** 站主来看。right：密码对不对。q.days：要不要最近 30 天的柱子，那得把所有来访读一遍，免费计划每天能读的行数有限，所以网页只在刚打开时要。试错太多次的那个网络，当天对的也不给看，不然等于没有上限 */
   async look(ip, right, q) {
     const bad = 'bad:' + await this.net(ip), d = this.day(), n = w => this.one('SELECT n FROM used WHERE day = ? AND what = ?', d, w)?.n || 0; if (n(bad) >= WRONG) return { no: 'wait' }; if (!right) { this.take([[bad, WRONG, 'you']], 1); return { no: 'key' }; }
     if (q.sid) return { parts: this.sql.exec('SELECT data FROM part WHERE sid = ? ORDER BY k', q.sid).toArray().flatMap(r => JSON.parse(r.data)) };
-    const days = this.sql.exec('SELECT CAST((start + ?) / 86400000 AS INTEGER) AS day, COUNT(DISTINCT who) AS people, COUNT(*) AS times FROM visit GROUP BY day ORDER BY day', q.tz).toArray();
+    const days = q.days && this.sql.exec('SELECT CAST((start + ?) / 86400000 AS INTEGER) AS day, COUNT(DISTINCT who) AS people, COUNT(*) AS times FROM visit GROUP BY day ORDER BY day', q.tz).toArray();
     return { days, keep: KEEP, used: n('all'), visits: this.sql.exec('SELECT sid, who, nth, start, last, info, sum FROM visit WHERE start >= ? AND start < ? ORDER BY start DESC LIMIT 600', q.from, q.to).toArray().map(v => ({ ...v, info: JSON.parse(v.info), sum: JSON.parse(v.sum) })) };
   }
   /** 每天零点：次数清零，过了 30 天的删掉。没人来也照样删 */

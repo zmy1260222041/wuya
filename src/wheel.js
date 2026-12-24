@@ -23,7 +23,7 @@ const icon = i => `<svg><use href="#i-${i}"/></svg>`;
 export const sizeOf = v => Math.round(1.2 * Math.pow(40, v) * 10) / 10, posOf = s => Math.log(s / 1.2) / Math.log(40);
 
 export class Wheel {
-  /** h: { cfg, pick(tool), undo, redo, changed(), opened() } */
+  /** h: { cfg, pick(tool), undo, redo, changed(只是挪了工具环), opened() } */
   constructor(root, h) {
     Object.assign(this, { root, h }); this.k = 1; const c = h.cfg;
     this.disc = mk('div', { className: 'disc' }); root.append(this.disc); this.slots = [];
@@ -101,7 +101,7 @@ export class Wheel {
     const h = this.hub; let s = null;
     h.onpointerdown = e => { s = { x: e.clientX, y: e.clientY, ox: this.x, oy: this.y, mv: false }; h.setPointerCapture(e.pointerId); };
     h.onpointermove = e => { if (!s) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.mv && Math.hypot(dx, dy) < 10) return; if (!s.mv) { s.mv = true; this.close(); } this.place(s.ox + dx, s.oy + dy); };
-    h.onpointerup = h.onpointercancel = () => { if (s?.mv) { this.h.cfg.wheel = [this.x / innerWidth, this.y / innerHeight]; this.h.changed(); this.skip = true; setTimeout(() => { this.skip = false; }, 50); } s = null; };
+    h.onpointerup = h.onpointercancel = () => { if (s?.mv) { this.h.cfg.wheel = [this.x / innerWidth, this.y / innerHeight]; this.h.changed(true); this.skip = true; setTimeout(() => { this.skip = false; }, 50); } s = null; };
     h.onclick = () => { if (this.skip) return; if (this.h.cfg.tool === 'lasso') this.choose('pen', this.h.cfg.slot); else this.toggle(); };
   }
 }

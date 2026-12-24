@@ -91,7 +91,7 @@ async function look(req, env, ip) {
   const key = logKey(env); if (!key) throw new Bad(404, 'log_off', '还没有设密码');
   const text = await read(req, 2000); let q; try { q = JSON.parse(text); } catch { throw new Bad(400, 'log_bad', '不是 JSON'); }
   const said = decodeURIComponent((req.headers.get('authorization') || '').replace(/^Bearer ?/, '')); if (!said) throw new Bad(401, 'log_key', '要密码');      // 刚打开、还没填，不算试错
-  const right = await same(said, key), r = await env.LOG.get(env.LOG.idFromName('log')).look(ip, right, { sid: String(q?.sid || ''), from: num(q?.from, 0), to: num(q?.to, 0), tz: Math.max(-864e5, Math.min(864e5, +q?.tz || 0)) });
+  const right = await same(said, key), r = await env.LOG.get(env.LOG.idFromName('log')).look(ip, right, { sid: String(q?.sid || ''), from: num(q?.from, 0), to: num(q?.to, 0), tz: Math.max(-864e5, Math.min(864e5, +q?.tz || 0)), days: !!q?.days });
   if (r.no) throw r.no === 'wait' ? new Bad(429, 'log_wait', '试错太多次') : new Bad(401, 'log_key', '密码不对'); return Response.json({ ...r, now: Date.now(), cap: num(env.LOG_PER_DAY, 4000) });
 }
 const named = v => typeof v === 'string' && /^[\w-]{8,64}$/.test(v);

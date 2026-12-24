@@ -123,7 +123,7 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog })
       field('纸面', seg('纸面', [['auto', '跟随系统'], ['light', '白'], ['dark', '黑']], cfg.theme, v => { cfg.theme = v; apply(); })),
       el('details', { id: 'hands' }, el('summary', { textContent: '手势' }), el('dl', { className: 'keys' }, ...[['双指张合', '放大、缩小，几乎没有尽头'], ['拖底部刻度', '一下跨很多倍'], ['圈住再点一下', '对话开着时，问的就是这一块'], ['双击', '钻进细节，再双击回来'], ['双指轻点', '撤销，三指是重做'], ['点工具环圆心', '换颜色和粗细'], ['按住圆心拖', '挪动工具环']].flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]))));
     if (plat.where === 'tab') body.append(h3('装成 App'), el('p', { className: 'why', textContent: '点浏览器的“分享”，选“添加到主屏幕”（没看到就先点“查看更多”），再从主屏幕打开：全屏，断网也能画，系统也不会因为久不打开就清掉画板。那边是空的，画板和 key 不会自动带过去：先在画板列表里备份，到那边导入。' }));
-    if (keepLog) body.append(h3('试用记录'), flip('让作者看到我的操作', cfg.log !== false, keepLog, cfg.log !== false ? '只记做了哪些操作、用了多久、有没有报错，留 30 天，用来改进它。画面、文字、声音和 key 都不记。关掉就不再记，以前记下的也删掉。' : '没有在记，以前记下的也会删掉。'));
+    if (keepLog) body.append(h3('操作记录'), flip('让作者看到我的操作', keepLog.on(), keepLog.set, keepLog.on() ? '只记做了哪些操作、用了多久、有没有报错，加上是哪种设备、从哪里打开；靠一个随机编号认出是同一台设备。留 30 天，用来改进它。画面、文字、声音和 key 都不记。关掉就不再记，以前记下的也删掉。' : '没有在记，以前记下的也会删掉。'));
     $('dSet').scrollTop = at;
   }
   if (keyOf(cfg, cfg.brain)) draft = '';

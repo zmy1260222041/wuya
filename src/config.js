@@ -68,3 +68,5 @@ export function voiceBlocked(cfg, mode = cfg.voiceMode) {
   if (mode === 'openai-rt' && OURS.test(address(base))) return '你填的中转接不了 OpenAI 实时语音，它只转发普通请求。请把语音方式改成“流式”，或者清空 OpenAI 的接口地址直连';
   return '';
 }
+/** 他关掉了操作日志没有。'drop'：关了，中转上以前的还没删成；'1'：关了，也删了；''：在记。单独存：设置那一份是整个写回去的，别的标签页会把它盖掉 */
+export function noLog(v) { const N = 'wuya.nolog'; if (v !== undefined) { noLog.v = v; try { v ? localStorage.setItem(N, v) : localStorage.removeItem(N); } catch { /* 存储不可用：只在这一页有效 */ } return v; } try { return localStorage.getItem(N) || ''; } catch { return noLog.v || ''; } }

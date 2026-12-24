@@ -23,7 +23,7 @@ export class Assistant {
   /**
    * @param h { board, cam, layer, perc, fly, saved(), penDown():bool, typing?():bool, away?():bool 注意力不在画布上, picked?():圈中的笔画 id, beside?(笔画 id):bool 写在屏幕上那行字旁边, sentencer, auto:bool, pace, lang,
    *            makeBrain():Promise<Brain>, makeLive(hooks):Promise<{live,mic}|null>, makeEars(brain):Promise<Ears>, makeMouth():Promise<Mouth|null> }
-   * @param ui { state(s), caption(who,text,done), error(ProviderError), ask(gap, 问的话, 前一句；null 是收起), add(追加在问题后面的话；空串是收起) }
+   * @param ui { state(s), caption(who,text,done,这句已经显示过), error(ProviderError), ask(gap, 问的话, 前一句；null 是收起), add(追加在问题后面的话；空串是收起) }
    */
   constructor(h, ui) {
     this.h = h; this.ui = ui;
@@ -159,9 +159,9 @@ export class Assistant {
    * sink：要说的话收进去，由语音助手说。part：用户圈出的节点；read 时是他新写的节点。
    * 返回说了什么；被叫停的返回 null，和“看完了，没什么要说”不是一回事
    */
-  async think(type, text = '', max = 4, { sink = null, part = null, cmd = null, beside = false, spoken = false } = {}) {
+  async think(type, text = '', max = 4, { sink = null, part = null, cmd = null, beside = false, spoken = false, far = false } = {}) {
     if (this.job && type === 'look') return ''; const era = this.era; while (this.job) { this.job.ctl.abort(); await this.job.done; } if (era !== this.era) return null;
-    const ctl = new AbortController(), gone = () => ctl.signal.aborted; let fin; const job = this.job = { ctl, type, done: new Promise(r => { fin = r; }) };
+    const ctl = new AbortController(), gone = () => ctl.signal.aborted; let fin; const job = this.job = { ctl, type, far, done: new Promise(r => { fin = r; }) };
     this.missed = 0; const quiet = type === 'look', reading = type === 'read', chat = type === 'reply' || type === 'delegate', K = this.tutor, heard = this.heard(text), acts = this.act.acts; if (this.st !== 'speaking' && !quiet) this.set('thinking');
     const own = !sink || type === 'delegate' && !this.live?.caps.textIn;      // 正文由界面显示。交给语音助手说的就不显示；它中途收不到文字的话，还得界面来
     const open = !!K.open, tools = TOOLSET[type].filter(t => open || t.name !== 'judge'), cx = { left: max, heard, cmd, spent: () => this.watch.offers >= WAIT.offers }, seen = new Set(), before = new Set(K.held.map(g => g.id)), asking = K.open?.id, rung = K.open?.rung, asked = !!this.watch.offered || this.watch.reply || reading && this.replied; if (chat) this.watch.reply = false; let out = '', none = false, leak = null, moved = false, late = false;
@@ -262,7 +262,7 @@ export class Assistant {
     if (now - (this.readAt || -1e9) < (thrift ? THRIFT.gap : W.reply ? 1500 : READ_GAP)) return; const cmd = W.cmd(this.h.board.map), beside = !!cmd && !!this.h.beside?.(cmd), near = W.reply || beside || this.act.near(g, W.ids);
     if (!near && W.others || thrift && W.reads >= (W.reply ? THRIFT.replies : THRIFT.reads)) { W.unread = 0; return; }      // 判过一次“在画别的”，之后只读写在这一问旁边的
     const P = this.h.perc.analyse(), part = [...new Set([...W.ids].map(i => P.label.get(i)).filter(Boolean))], how = W.describe(); this.readAt = now; this.replied = W.took(); const b = this._brain;
-    await this.think('read', how, 0, { part, cmd, beside }).then(r => { if (r === null && this.tutor.open === g) W.missed(); }, e => { if (b && b !== this._brain) return W.missed(); if (e.code === 'auth' || e.code === 'quota' && thrift) this.limited = { e, till: e.code === 'quota' ? Infinity : now + 60e3 }; else if (this.tutor.open === g && !thrift && this.unseen < 3) W.missed(); this.readAt = now + 20e3 * Math.min(3, this.unseen || 1); });
+    await this.think('read', how, 0, { part, cmd, beside, far: !near }).then(r => { if (r === null && this.tutor.open === g) W.missed(); }, e => { if (b && b !== this._brain) return W.missed(); if (e.code === 'auth' || e.code === 'quota' && thrift) this.limited = { e, till: e.code === 'quota' ? Infinity : now + 60e3 }; else if (this.tutor.open === g && !thrift && this.unseen < 3) W.missed(); this.readAt = now + 20e3 * Math.min(3, this.unseen || 1); });
   }
   /** 判断回来了，但不用马上出声：还在写的，把那句回应留着，他再停一阵才说；连着两次在画别的，就先放下 */
   heed({ verdict, nudge }) { const W = this.watch, g = this.tutor.open; if (!g || W.id !== g.id) return; if (verdict === 'other') { if (++W.others >= 2) this.leave(g, true); return; } W.others = 0; this.tutor.engaged(); if (verdict === 'working') W.nudge = nudge || ''; }
@@ -286,7 +286,7 @@ export class Assistant {
   }
   /** 用户打字或说完一句话。返回办成了没有：失败或被叫停是 false，界面好把字还给他 */
   async ask(text, shown = text, spoken = false) {
-    text = text.trim(); if (!text) return true; this.spoke(); this.ui.caption('user', shown, true); this.say('user', text);
+    text = text.trim(); if (!text) return true; this.spoke(); this.ui.caption('user', shown, true, spoken); this.say('user', text);
     if (this.command(text)) return true; this.askAt = performance.now();
     const l = this.up && this.live; if (l && l.caps.textIn) { try { await this.pushLive(true); if (l !== this.live) return false; this.watch.reply = this.watch.was = false; l.say(text); return true; } catch (e) { this.fail(e); return false; } }
     this.mouth?.stop(); return (await this.think('reply', text, 3, { spoken }).catch(() => null)) !== null;
