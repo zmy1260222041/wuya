@@ -325,6 +325,10 @@ test('openEars：听写出了问题归到 mic，key 的问题照原样', async (
   let R = await listening(); R.ears.onError(new ProviderError('network', 'x', '语音识别服务连不上')); assert.deepEqual(R.errors.map(e => [e.code, e.hint]), [['mic', '语音识别服务连不上']]); assert.equal(R.ai.ears, false); R.ears.onError(new ProviderError('mic', 'x', 'y')); assert.equal(R.errors.length, 1, '关了以后不再报'); clean();
   R = await listening(); R.ears.onError(new ProviderError('auth', 'x', 'key 无效')); assert.equal(R.errors[0].code, 'auth'); R = rig(); R.h.makeEars = async () => { throw new ProviderError('mic', 'x', '没有权限'); }; assert.equal(await run(R.ai.openEars()), false); assert.equal(R.errors[0].code, 'mic');
 });
+test('真的免费模型会把编号、标签、关键词写成一整串：照样认得，泄底的词照样拦', async () => {
+  for (const f of [(a, b) => `[${a}, ${b}]`, (a, b) => `["${a}","${b}"]`, (a, b) => `${a}、${b}`, (a, b) => `${a} ${b}`.toLowerCase()]) { const R = rig(), g = gap(R), [a, b] = g.args.nodes; R.reply = { calls: [call('gap', { ...g.args, nodes: f(a, b), labels: `["${g.args.labels.join('", "')}"]`, keys: '["反向调整", "误差"]' })] }; await R.open(); assert(R.K.open, f(a, b)); assert.deepEqual(R.K.open.labels, g.args.labels); assert.deepEqual(R.K.open.keys, ['反向调整', '误差']); assert.equal(R.K.open.nodes.length, 2); clean(); }
+  const R = rig(), g = gap(R); R.reply = { calls: [call('gap', { ...g.args, nodes: '[这里, 那里]' })] }; assert.match(await R.open(), /没对准图上的位置/); clean();
+});
 test('guide({auto})：找到了照常问；后台还会接着看的，没找到不出声；省着用额度的，说一声看过了；失败、被停不冒充看过；已经问着的只是重新摆出来', async () => {
   let R = rig(); R.reply = { calls: [gap(R)] }; await R.open(); assert.match(R.scr.q, /监督学习/); await go(5); assert.equal(R.spoken.length, 1); const q = R.scr.q; await run(R.ai.guide({ auto: true })); assert.equal(R.scr.q, q); assert.equal(R.K.open.rung, 1); assert.equal(R.calls.length, 1); clean();
   for (const [reply, want] of [[{ text: '无' }, /^看过了，.*圈住一块/], [{ calls: [call('gap', { kind: 'leap', nodes: ['N99'] })] }, /没对准图上的位置/]]) { R = rig(); R.reply = reply; assert.match(await R.open(), want); assert.match(R.screen(), want.source[0] === '^' ? /看过了/ : want); assert.equal(R.K.open, null); clean(); }

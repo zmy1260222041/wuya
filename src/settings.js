@@ -26,7 +26,7 @@ export function whom(cfg, plat, VOICES) { if (cfg.brain === 'free') return '智�
 let draft = '';       // 填在框里、还没存下的 key。关掉设置也先留着：下次打开还在框里，说明为什么没存
 let cur = null;       // 现在开着的是哪一次：上一次打开时发出去的测试回来得晚，不能再重画
 /** 设置页：所有选项都在这里，外面的按钮只管开关。改动立刻生效；key 填好后自动试一次 */
-export function openSettings({ cfg, plat, VOICES, apply, reset, side }) {
+export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog }) {
   const { KINDS, usesKeys } = plat, body = $('setBody'), me = cur = {}; let state = null, more = false, run = 0, note = '';       // state：key 的测试结果 {cls, text}
   const field = (label, input, note) => { const id = 'f' + Math.random().toString(36).slice(2, 8); input.id = id; const f = el('div', { className: 'f' }, el('label', { htmlFor: id, textContent: label }), input); if (note) f.append(typeof note === 'string' ? el('small', { textContent: note }) : note); return f; };
   const select = (opts, val, on) => { const s = el('select'); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t, selected: v === val })); let at = -1e3; s.onkeydown = () => { at = performance.now(); }; s.onchange = () => on(s.value, performance.now() - at < 99); return s; };      // 第二个参数：是用方向键换的，可能只是路过
@@ -110,8 +110,8 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side }) {
   const named = e => e.labels?.[0]?.textContent || e.textContent;
   /** 重画时留住焦点和还没填完的字。先摘掉 onchange：浏览器移走有焦点的格子时会触发它，把半截地址存进去 */
   function paint() {
-    if (cur !== me) return; const a = body.contains(document.activeElement) ? document.activeElement : null, tag = a?.tagName, n = a && named(a), row = e => e.closest('.f')?.firstChild.textContent, at = a && row(a), typed = a && '_was' in a && a.value !== a._was ? a.value : null, sel = typed !== null ? [a.selectionStart, a.selectionEnd] : 0; if (a) a.onchange = a.onblur = null; const hand = body.lastElementChild?.open;
-    render(); if (hand) body.lastElementChild.open = true; if (!a) return;
+    if (cur !== me) return; const a = body.contains(document.activeElement) ? document.activeElement : null, tag = a?.tagName, n = a && named(a), row = e => e.closest('.f')?.firstChild.textContent, at = a && row(a), typed = a && '_was' in a && a.value !== a._was ? a.value : null, sel = typed !== null ? [a.selectionStart, a.selectionEnd] : 0; if (a) a.onchange = a.onblur = null; const hand = $('hands')?.open;
+    render(); if (hand) $('hands').open = true; if (!a) return;
     const b = [...body.querySelectorAll(tag)].find(e => named(e) === n); if (!b) { const f = at && [...body.querySelectorAll('.f')].find(e => row(e) === at); if (f) { f.tabIndex = -1; f.focus({ preventScroll: true }); } return; }      // 原来那个没了（“去申请”“再试一次”）：留在同一行，键盘不用从头走
     if (typed !== null) b.value = typed; b.focus({ preventScroll: true }); if (sel) b.setSelectionRange(...sel);
   }
@@ -121,8 +121,9 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side }) {
       field('手指', seg('手指', [['auto', '自动'], ['draw', '也能画'], ['pan', '只移动']], cfg.finger, v => { cfg.finger = v; apply(); }), cfg.finger === 'auto' ? '用过 Pencil 之后，手指只移动画布。' : ''),
       field('工具环', seg('工具环', [['0', '左边'], ['1', '右边']], cfg.lefty ? '1' : '0', v => { cfg.lefty = v === '1'; side(); apply(); }), '按住圆心能拖到任何地方。'),
       field('纸面', seg('纸面', [['auto', '跟随系统'], ['light', '白'], ['dark', '黑']], cfg.theme, v => { cfg.theme = v; apply(); })),
-      el('details', {}, el('summary', { textContent: '手势' }), el('dl', { className: 'keys' }, ...[['双指张合', '放大、缩小，几乎没有尽头'], ['拖底部刻度', '一下跨很多倍'], ['圈住再点一下', '对话开着时，问的就是这一块'], ['双击', '钻进细节，再双击回来'], ['双指轻点', '撤销，三指是重做'], ['点工具环圆心', '换颜色和粗细'], ['按住圆心拖', '挪动工具环']].flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]))));
+      el('details', { id: 'hands' }, el('summary', { textContent: '手势' }), el('dl', { className: 'keys' }, ...[['双指张合', '放大、缩小，几乎没有尽头'], ['拖底部刻度', '一下跨很多倍'], ['圈住再点一下', '对话开着时，问的就是这一块'], ['双击', '钻进细节，再双击回来'], ['双指轻点', '撤销，三指是重做'], ['点工具环圆心', '换颜色和粗细'], ['按住圆心拖', '挪动工具环']].flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]))));
     if (plat.where === 'tab') body.append(h3('装成 App'), el('p', { className: 'why', textContent: '点浏览器的“分享”，选“添加到主屏幕”（没看到就先点“查看更多”），再从主屏幕打开：全屏，断网也能画，系统也不会因为久不打开就清掉画板。那边是空的，画板和 key 不会自动带过去：先在画板列表里备份，到那边导入。' }));
+    if (keepLog) body.append(h3('试用记录'), flip('让作者看到我的操作', cfg.log !== false, keepLog, cfg.log !== false ? '只记做了哪些操作、用了多久、有没有报错，留 30 天，用来改进它。画面、文字、声音和 key 都不记。关掉就不再记，以前记下的也删掉。' : '没有在记，以前记下的也会删掉。'));
     $('dSet').scrollTop = at;
   }
   if (keyOf(cfg, cfg.brain)) draft = '';

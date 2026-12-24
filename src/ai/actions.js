@@ -25,6 +25,8 @@ export const TOOLSET = { look: [GAP, DROP], guide: [GAP, DROP], read: [JUDGE], c
 TOOLSET.delegate = TOOLSET.reply;
 
 const clip = (s, n) => { s = String(s ?? '').trim(); return [...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s; };
+/** 该给数组、却写成一整串的：["甲","乙"]、[甲, 乙]、甲、乙。分出来的个数对得上才用 */
+const listed = (s, n) => { const L = String(s ?? '').trim().replace(/^\[|\]$/g, '').split(/\s*[,，、]\s*/).map(x => x.replace(/^["'“「]+|["'”」]+$/g, '').trim()).filter(Boolean); return L.length === n ? L : []; };
 const TURN = '用你自己的话写到图上吧。';
 /** 画面飞到 t 之后停在哪，和 main.js 的 flyTo 一致。圈和箭头按这时的画面画：按起飞前的比例画，落地时会粗得看不清 */
 export const landing = (t, c) => Camera.fit(t, Math.max(t.hw * 2, 420 * t.s), Math.max(t.hh * 2, 320 * t.s), c.w, c.h, 0.62, 1.5 / t.s);
@@ -46,11 +48,11 @@ export class Actions {
   /** 执行一次工具调用，返回给模型的结果。cx: {left 还能记几条, heard 用户说过的话}，被拦下的泄底会记在 cx.leak */
   run({ name, args = {} }, cx = { left: 5 }) {
     const P = this.h.perc.analyse(), L = this.h.layer, K = this.tutor, a = args || {}, cur = K.open;
-    const pick = ids => (Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(i => String(i).trim().toUpperCase()).filter((x, i, A) => A.indexOf(x) === i);
+    const pick = ids => [ids].flat().filter(Boolean).flatMap(i => { i = String(i).trim().toUpperCase(); return i.match(/\b[NV]\d+\b/g) || [i]; }).filter((x, i, A) => A.indexOf(x) === i);      // 有的模型把编号写成一整串："[N5, N2]"
     const get = ids => { const l = pick(ids), bad = l.filter(i => !P.nodes.has(i)); return bad.length || !l.length ? { err: `没有节点 ${bad.join('、') || '（空）'}。现有节点：${[...P.nodes.keys()].slice(0, 60).join('、') || '无'}` } : { ns: l.map(i => P.nodes.get(i)) }; };
     if (name === 'gap') {
       if (cx.left <= 0) return '这一轮记得够多了'; const { ns, err } = get(a.nodes); if (err) return err; const N = ns.slice(0, 2); if (N.length < 2 && /^(wrong|leap|apart|vague)$/.test(a.kind)) return '这一类需要两个节点';
-      const refs = { key: N.map(n => n.id).sort().join(), nodes: N.map(n => ({ objs: n.objs.slice(0, 40).map(o => o.id) })) }, lb = Array.isArray(a.labels) ? a.labels : [], r = K.add(a, refs, N.map((n, i) => lb[i] || n.objs.find(o => o.text)?.text || ''));
+      const refs = { key: N.map(n => n.id).sort().join(), nodes: N.map(n => ({ objs: n.objs.slice(0, 40).map(o => o.id) })) }, lb = Array.isArray(a.labels) ? a.labels : listed(a.labels, N.length), r = K.add(a, refs, N.map((n, i) => lb[i] || n.objs.find(o => o.text)?.text || ''));
       if (r.err) return r.err; cx.left--; this.h.changed(); return `已私下记为 ${r.gap.id}`;
     }
     if (name === 'drop') { const g = K.get(a.gap); if (!g) return '没有这条记录'; const was = K.drop(g, a.why); this._clear(g); this.h.changed(); if (was === 'open') { this.acts++; this.h.solved(g, a.why === 'filled' ? '这一步你已经补上了。' : '刚才那一问是我看错了，不用管它。'); } return '已撤掉'; }

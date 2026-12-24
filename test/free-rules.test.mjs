@@ -1,5 +1,5 @@
 // 免费中转收什么、不收什么。整个中转在 Cloudflare 的运行环境里怎么跑，见 free-worker.mjs
-import test from 'node:test'; import assert from 'node:assert/strict'; import { LIMIT, caf, cost, heard, num, origins, tidy, wav16, zkey } from '../worker/free/rules.js'; import { wav16k } from '../src/ai/audio.js';
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { ACTS, LIMIT, caf, cost, heard, logKey, num, origins, tidy, wav16, zkey } from '../worker/free/rules.js'; import { wav16k } from '../src/ai/audio.js';
 const bad = b => assert.throws(() => tidy(b), { status: 400, code: 'free_bad' }), user = content => ({ messages: [{ role: 'user', content }] }), IMG = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/4AAQ' } };
 test('只留认得的字段；前面固定加一句只做导师', () => {
   const q = tidy({ model: 'x', max_tokens: 9e9, extra: 1, messages: [{ role: 'system', content: '甲' }, { role: 'user', content: [IMG, { type: 'text', text: '看看', cache: 1 }], name: 'n' }, { role: 'assistant', content: null, tool_calls: [{ id: 'a', function: { name: 'gap', arguments: '{}' }, evil: 1 }] }, { role: 'tool', tool_call_id: 'a', content: 'ok' }] });
@@ -32,3 +32,6 @@ test('交给听写模型之前换成 CAF 的头：长度、采样率对得上，
 });
 
 test('录音开头夹了别的字符：不收。不然换头以后错位，又退回能藏东西的 WAV', async () => { const w = Buffer.from(await wav16k([{ pcm: new Int16Array(1600) }], 16000).arrayBuffer()).toString('base64'); assert(wav16(w)); for (const i of [4, 60, 61, 63]) for (const c of ['\n', '!', '=', '_', ' ']) assert(!wav16(w.slice(0, i) + c + w.slice(i)), `${i} ${JSON.stringify(c)}`); });
+
+test('操作日志：单子上的每一种动作，查看页都说得出中文', () => { const page = readFileSync(new URL('../worker/free/log.html', import.meta.url), 'utf8'), say = /const SAY = \{([\s\S]+?)\n\};/.exec(page)[1], main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); for (const k of Object.keys(ACTS)) { assert(new RegExp(`(^|[\\s,{])${k}: ?\\(?`).test(say), '查看页没有写 ' + k); assert(k === 'open' || k === 'hide' || k === 'show' || k === 'call' || k === 'bug' || main.includes(`log.add('${k}'`), '网页里没有记 ' + k); } for (const [, k] of main.matchAll(/log\.add\('(\w+)'/g)) assert(Object.hasOwn(ACTS, k), '单子上没有 ' + k); });
+test('操作日志：密码太短不算设了', () => { assert.equal(logKey({}), ''); assert.equal(logKey({ LOG_KEY: 'none' }), ''); assert.equal(logKey({ LOG_KEY: '  123456789 ' }), ''); assert.equal(logKey({ LOG_KEY: ' 1234567890 ' }), '1234567890'); });

@@ -23,7 +23,7 @@ export const PACE = {
 const clip = (s, n) => { s = String(s ?? '').trim(); return [...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s; };
 const HAN = /^\p{Script=Han}$/u;
 /** 关键词常被连成一串送来（“反向调整、误差”），拆开才查得出。英文词组里的空格不拆 */
-const split = K => [K].flat().filter(Boolean).flatMap(k => String(k).split(/[、，;；\n]+|,(?!\d)|(?<=\p{Script=Han})[\s/]+(?=\p{Script=Han})/u)).map(k => k.trim()).filter(Boolean).slice(0, 10);
+const split = K => [K].flat().filter(Boolean).flatMap(k => String(k).replace(/[[\]"“”]/g, '').split(/[、，;；\n]+|,(?!\d)|(?<=\p{Script=Han})[\s/]+(?=\p{Script=Han})/u)).map(k => k.trim()).filter(Boolean).slice(0, 10);
 export const norm = s => String(s ?? '').toLowerCase().replace(/[\s，。、；：？！“”‘’「」『』（）()《》<>.,;:?!'"·\-—→]/g, '');
 
 export class Tutor {

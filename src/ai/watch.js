@@ -89,9 +89,11 @@ const HINT = [/^(?:给我?)?(?:一?点|一?个|再给?点|再给?个|来点|来�
 const YES = /^(?:要|需要|展|yes)$/, NO = /^(?:(?:不|不用|不要|不需要|不必)(?:直接)?(?:展示|讲|说|告诉我?)?|没必要|no)$/;
 // 整句看着像指令，其实是他要开口、正说到一半、在推算，在反问，或在答“会不会”
 const NOT = /^(?:我?(?:想要?|要)(?:说|讲|讲讲|解释)(?:一下)?|还是说|可以(?:说|讲|解释)|(?:说|讲)好了|不会吧|算了?一下|过一下|要不|要不要.*|你(?:说|讲|觉得)呢)$/;
+// 听写常把两个字的口令写成同音字：“展示”成了“战士”“战施”。只在刚问过他、整句就这么两个字时才这么认
+const alike = s => s.replace(/^(直接)?[展战占站沾盏斩崭湛绽][示是事视式试市势施师士世誓适实时]$/, '$1展示').replace(/^(先)?[方房访防仿放][夏吓霞]$/, '$1放下');
 /** 他这句短话是不是给导师的指令：show 展示 | skip 放下 | hint 要提示 | wait 让他自己再想 | next 换一个问 | null 不是，交给“脑”。offered：刚征询过 */
 export function intent(text, offered = false) {
-  const raw = String(text ?? '').trim(); if ([...raw].length > 16) return null; const s = bare(raw.replace(/^(?:好[啊呀的]?|行|对|是的?|嗯)[，,、 ]\s*/, '')), t = raw.replace(/[\s，。、；：？！…,.;:?!~～]/g, '').replace(/^[嗯呃啊那]+/, ''); if (NOT.test(t) || /^(?:不会|说|讲)$/.test(t) && !offered) return null;
+  const raw = String(text ?? '').trim(); if ([...raw].length > 16) return null; const s = (offered ? alike : String)(bare(raw.replace(/^(?:好[啊呀的]?|行|对|是的?|嗯)[，,、 ]\s*/, ''))), t = raw.replace(/[\s，。、；：？！…,.;:?!~～]/g, '').replace(/^[嗯呃啊那]+/, ''); if (NOT.test(t) || /^(?:不会|说|讲)$/.test(t) && !offered) return null;
   if (/^[嗯呃啊，,、\s]*(?:让|等)?我?(?:先|再)?(?:想(?:想|一想|一下|一会儿?|会儿)|等(?:下|一?会儿?))[。.]?$/.test(raw.replace(/^好[啊的]?[，,、 ]\s*/, ''))) return 'wait';
   if (!s) return offered && /^(?:我|那)?就?(?:想?要|需要)/.test(raw) ? 'show' : null;
   if (offered && NO.test(s)) return 'skip'; if (has(WAITS, s)) return 'wait'; if (/^(?:先)?(?:下一[个题]|换一?[个题]|换个问题|问我?(?:一个|别的|下一个)|再(?:问我?)?(?:来)?一个)(?:问题)?$/.test(s)) return 'next';
