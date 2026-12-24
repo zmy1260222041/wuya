@@ -429,7 +429,7 @@ const speakable = s => s
   .replace(/\p{Extended_Pictographic}[\u200d\ufe0f]*/gu, '').replace(/\s+/g, ' ')
   .replace(/^[\s”’」』）)，,、。；;：:!?！？…]+|[\s，,]+$/g, '');
 
-/** 流式切句：push 任意碎片，凑成一句就回调一次；end() 交出剩余并复位 */
+/** 流式切句：push 任意碎片，凑成一句就回调一次；end() 交出剩余并复位。第二个参数是给人看的：从逗号断开的，逗号还在 */
 export function sentencer(onSentence) {
   let buf = '';
   const cut = last => {
@@ -442,8 +442,8 @@ export function sentencer(onSentence) {
       else if (i >= 24) end = c === '，' || (c === ',' && !/\d/.test(next));
       if (!end) continue;
       while (/^[。！？!?…”’」』）)"']/.test(buf.slice(i + 1))) i++;      // 连续标点和收尾引号归前一句
-      const s = speakable(buf.slice(0, i + 1)); buf = buf.slice(i + 1); i = -1;
-      if (/[\p{L}\p{N}]/u.test(s)) onSentence(s);
+      const s = speakable(buf.slice(0, i + 1)), c1 = buf[i] === '，' ? '，' : buf[i] === ',' ? ', ' : ''; buf = buf.slice(i + 1); i = -1;
+      if (/[\p{L}\p{N}]/u.test(s)) onSentence(s, s + c1);
     }
   };
   return {

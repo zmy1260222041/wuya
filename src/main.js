@@ -160,19 +160,19 @@ const ai = new Assistant({
   board, cam, layer, perc, fly: flyTo, saved: () => saveMeta(500), penDown: () => !!tools.cur, typing: () => line.typing && document.activeElement === line.input, away: () => !!document.querySelector('dialog[open]') || wheel.open, picked: () => [...(tools.sel?.ids || [])], beside: ids => ids.some(i => { const o = board.map.get(i), r = o && screenBox(o, cam); return r && line.near((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 80); }), sentencer, auto: false, lang: cfg.lang,
   makeBrain: async () => log.watch(await plat.makeBrain(), () => (ai.job?.far ? 'look' : ai.job?.type)), makeLive: k => plat.makeLive(k), makeEars: b => plat.makeEars(b), makeMouth: () => plat.makeMouth(),
 }, {
-  state(s) { syncAI(); wake(on); if (on && hearing && !ai.ears) queueMicrotask(deaf); clearTimeout(slowT); if (s === 'thinking') slowT = setTimeout(() => { if (on && ai.st === 'thinking' && ai.job?.type !== 'read') line.say('还在想，你可以接着画'); }, 7000); },
+  state(s) { syncAI(); wake(on); if (on && hearing && !ai.ears) queueMicrotask(deaf); clearTimeout(slowT); if (s === 'thinking') slowT = setTimeout(() => { if (on && ai.st === 'thinking' && ai.job?.type !== 'read') line.say('还在想，你可以接着画', true, false); }, 7000); },
   caption(who, text, done, again) { if (!on) return; if (who === 'user' && done && text && !again && (text !== uttered.t || performance.now() - uttered.at > 8000)) { uttered = { t: text, at: performance.now() }; log.add('say'); } who === 'user' ? line.user(text, done) : line.say(text, done); },
   error(e) {
     log.add('err', 0, e.code); lastErr = e; errAt = performance.now(); if (e.code !== 'mic' && performance.now() - introAt < 9000) { cfg.liveSeen = false; saveC(); }      // 第一次就没接上：内容会发给谁，下次还要说
     const cfgBad = e.code === 'auth' || e.code === 'config'; if (on && hearing && !ai.ears) deaf(); else if (on && cfgBad) setLive(false);
     if (plat.free && e.code === 'quota') { setLive(false); return toast(e.hint, '去设置', settings, 12000); }      // 免费的用完了：今天不会再有回答，整个关掉，也不再收音
-    if (cfgBad && plat.usesKeys) return toast(e.hint, '去设置', settings, 9000); line.say(e.code === 'mic' && on && !e.offline ? e.hint.replace(/[。.]?$/, WRITE()) : e.hint);      // 出错也走这一行。只有要他去改设置的才给按钮
+    if (cfgBad && plat.usesKeys) return toast(e.hint, '去设置', settings, 9000); line.say(e.code === 'mic' && on && !e.offline ? e.hint.replace(/[。.]?$/, WRITE()) : e.hint, true, false);      // 出错也走这一行。只有要他去改设置的才给按钮
   },
   deaf() { line.tip('可能听不到你了：这版系统的听写常常只听得到第一句。点这里打字，或把页面关掉重开', { ms: 14000, type: true }); },
   ask(g, text, pre) {
     if (g && g !== posed) log.add('ask', 1); posed = g;      // 只记“问了一句”。换问法、问完了都不记：从那里能看出他答得对不对
     syncAI(); if (!g) { line.ask(''); if (!ai.tutor.open) hint('done', hearing ? '想接着来，就说「再来一个」' : '想接着来，用套选圈住一块，在圈里点一下', 3, { ms: 9000 }); return; }
-    line.ask(text, { pre, names: g.labels }); if (lastErr?.code === 'mic' && performance.now() - errAt < 6000) { errAt = -1e9; line.say(lastErr.offline ? lastErr.hint : lastErr.hint.replace(/[。.]?$/, WRITE())); }      // 麦克风没开成，紧接着就问：那句说明不能被问题顶掉
+    line.ask(text, { pre, names: g.labels }); if (lastErr?.code === 'mic' && performance.now() - errAt < 6000) { errAt = -1e9; line.say(lastErr.offline ? lastErr.hint : lastErr.hint.replace(/[。.]?$/, WRITE()), true, false); }      // 麦克风没开成，紧接着就问：那句说明不能被问题顶掉
     makeRoom(); const how = () => { if (!on || ai.tutor.open !== g) return; if (g.rung < 3) hint('ask', `${hearing ? '写在图上，或者说出来都行' : '写在图上就行'}。想要提示，写个「？」`, 2); if (mouse) hint('keys', '按回车可以打字', 2); }; clearTimeout(howT); howT = setTimeout(how, Math.max(0, (line.tipKeep || 0) - performance.now() + 50));      // “内容发给谁”那句还在：等它读完再教怎么答，不能就此不教
   },
   add(text) {
@@ -190,7 +190,7 @@ async function setLive(v, own = false) {
   if (!v) { log.add('live', 0, own ? 'own' : 'auto', log.now() - liveAt); nth++; hold(false); on = hearing = false; ai.stop(); ai.closeEars(); ai.setEyes(false); ai.setVoice(false); line.clear(!own); layer.off = true; layer.clear(m => m.kind !== 'spot'); syncAI(); wake(false); return; }
   plat.unlock(); if (!plat.ready()) return settings();                      // 还没接上模型：开不了，直接带去填
   on = true; liveAt = log.now(); log.add('live', 1); tuning = cfg.hear; lastErr = null; layer.off = false; if (line.input.value) line.open(false); ai.act.spots(); ai.setEyes(true); ai.setVoice(cfg.voiceOn); syncAI(); wake(true);
-  const my = ++nth, intro = !cfg.liveSeen && plat.free, had = ai.tutor.open, empty = !board.objs.length; let era = ai.era; if (!cfg.liveSeen) { cfg.liveSeen = !intro; introAt = performance.now(); saveC(); line.tip(plat.free ? `画面${cfg.hear ? '和你说的话' : ''}会发给${whom(cfg, plat, VOICES)}。再点一下就全部关掉` : plat.usesKeys ? `开着时它看你的图${cfg.hear ? '、听你说话' : ''}，内容会发给 ${whom(cfg, plat, VOICES)}。再点一下就全部关掉` : `它用你账号里的 Claude。一打开先看一遍你的图，之后在你说完话、答完问题停下笔时再看${cfg.hear ? '。说的话由浏览器自带的听写转成文字' : ''}。再点一下就全部关掉`, { ms: 14000, keep: 9000 }); }
+  const my = ++nth, intro = !cfg.liveSeen && plat.free, had = ai.tutor.open, empty = !board.objs.length; let era = ai.era; if (!cfg.liveSeen) { cfg.liveSeen = !intro; introAt = performance.now(); saveC(); line.tip(plat.free ? `画面${cfg.hear ? '和你说的话' : ''}会发给${whom(cfg, plat, VOICES)}。它的话由 AI 生成，可能有错。再点一下就全部关掉` : plat.usesKeys ? `开着时它看你的图${cfg.hear ? '、听你说话' : ''}，内容会发给 ${whom(cfg, plat, VOICES)}。再点一下就全部关掉` : `它用你账号里的 Claude。一打开先看一遍你的图，之后在你说完话、答完问题停下笔时再看${cfg.hear ? '。说的话由浏览器自带的听写转成文字' : ''}。再点一下就全部关掉`, { ms: 14000, keep: 9000 }); }
   if (empty) ai.owe = !plat.canAuto; hold(intro); if (cfg.hear) await listen();
   // 免费的：他没选过服务商，发给谁只在刚才那句里说过。等他读完、来得及关，再收音、再把画面发出去；开着设置就等他关上。没等完就关掉的，下次再说一遍。已经记着问题的不用发，马上问
   const read = async () => { for (const t = performance.now() + WAIT.intro; on && my === nth && (performance.now() < t || $('dSet').open || !plat.ready());) await new Promise(r => setTimeout(r, 200)); if (!on || my !== nth) return; hold(false); era = ai.era; cfg.liveSeen = true; saveC(); };
@@ -202,7 +202,7 @@ async function listen() { lastErr = null; tuning = true; const ok = await ai.ope
 /** 耳朵没开成或中途断了。只是麦克风不行：对话照常，写在图上它也看得见；连不上服务：整个关掉，按钮如实显示 */
 function deaf() {
   if (!on || ai.ears) return; hearing = false; if (!cfg.hear || lastErr?.code === 'mic' || $('dSet').open) return syncAI();
-  const e = performance.now() - errAt < 6000 && lastErr; setLive(false); if (!e || !plat.usesKeys || !/^(auth|config)$/.test(e.code)) line.say(e ? e.hint : '语音断开了，再点一下按钮接着聊');      // 关掉会清空这一行。是它自己断的，原因要留下
+  const e = performance.now() - errAt < 6000 && lastErr; setLive(false); if (!e || !plat.usesKeys || !/^(auth|config)$/.test(e.code)) line.say(e ? e.hint : '语音断开了，再点一下按钮接着聊', true, false);      // 关掉会清空这一行。是它自己断的，原因要留下
 }       // 正在改设置：等关掉设置再接上
 $('orb').onclick = () => setLive(!on, true);
 
@@ -346,9 +346,11 @@ function applyCfg() { saveC(); syncDock(); theme(); ai.h.auto = plat.canAuto && 
 const chosen = () => [cfg.brain, (cfg.hear ? 1 : 0) + (cfg.voiceOn ? 2 : 0)]; let was = [];      // was：打开设置那一刻用的模型、听和说的开关
 /** 开关操作日志。关掉：以前记下的也从中转上删掉，没删成的下次打开再删 */
 const keepLog = v => { noLog(v ? '' : 'drop'); if (v) { cfg.logSeen = true; saveC(); log.again(); } else dropLog(); }, dropLog = () => log.forget().then(ok => { if (ok && noLog() === 'drop') noLog('1'); });
-function settings() { if ($('dSet').open) return; wasFree = plat.free; was = chosen(); openSettings({ cfg, plat, VOICES, keepLog: log.url && { on: () => !noLog(), set: keepLog }, apply: applyCfg, reset: () => { hearing = false; ai.reset(); }, side: () => { cfg.wheel = null; wheel.place(); } }); }
+/** 正看着图时换了哪家、换了地址或 key：那一次马上停下，画面不再发给原来那家；关上设置后重新看 */
+const maker = () => [cfg.brain, cfg.bases?.[cfg.brain], cfg.models?.[cfg.brain], JSON.stringify(cfg.keys)].join('|'); let made = '', again = false;
+function settings() { if ($('dSet').open) return; wasFree = plat.free; was = chosen(); made = maker(); again = false; openSettings({ cfg, plat, VOICES, keepLog: log.url && { on: () => !noLog(), set: keepLog }, apply: applyCfg, reset: () => { hearing = false; if (maker() !== made) { made = maker(); if (ai.job) { again ||= ai.job.type === 'guide'; ai.job.ctl.abort(); } } ai.reset(); }, side: () => { cfg.wheel = null; wheel.place(); } }); }
 // 对话开着时改了“听我说话”或语音方式：关掉设置后按新的来
-$('dSet').addEventListener('close', () => { queueMicrotask(() => { const c = chosen(); if (c.join() !== was.join()) log.add('set', c[1], c[0]); }); if (plat.settle?.()) { hearing = false; ai.reset(); if (!wasFree) cfg.liveSeen = false; applyCfg(); if (!wasFree) setLive(false); } if (!on) return; if (!plat.ready()) return setLive(false); if (cfg.hear && !ai.ears) { plat.unlock(); listen(); } else if (!cfg.hear && ai.ears) { hearing = false; ai.closeEars(); syncAI(); } });
+$('dSet').addEventListener('close', () => { queueMicrotask(() => { const c = chosen(); if (c.join() !== was.join()) log.add('set', c[1], c[0]); }); if (plat.settle?.()) { hearing = false; ai.reset(); if (!wasFree) cfg.liveSeen = false; applyCfg(); if (!wasFree) setLive(false); } if (!on) return; if (!plat.ready()) return setLive(false); if (cfg.hear && !ai.ears) { plat.unlock(); listen(); } else if (!cfg.hear && ai.ears) { hearing = false; ai.closeEars(); syncAI(); } if (again && (pace() !== 'quiet' || ai.tutor.open)) ai.guide({ auto: true }); again = false; });
 $('bSet').onclick = settings;
 const dark = matchMedia('(prefers-color-scheme: dark)'), hostTheme = root.dataset.theme || '';
 function theme() { if (cfg.theme !== 'auto') root.dataset.theme = cfg.theme; else if (hostTheme) root.dataset.theme = hostTheme; else delete root.dataset.theme; rnd.setDark(getComputedStyle(root).colorScheme === 'dark' || (getComputedStyle(root).colorScheme !== 'light' && dark.matches)); mark(); }

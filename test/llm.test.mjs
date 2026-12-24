@@ -3,7 +3,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { KINDS, makeBrain } from '../src/ai/providers/llm.js';
-import { freeBack } from '../src/config.js';
+import { freeBack } from '../src/config.js'; import { pass, quota } from '../src/pass.js';
 
 let server, root, seen, reply;
 const script = [];   // 依次用掉的应答；用完后一直用 reply
@@ -382,20 +382,35 @@ test('KINDS：设置页需要的字段齐全', () => {
 });
 
 /* ---------- 免费试用 ---------- */
-const trial = () => makeBrain({ kind: 'free', key: 'device-id-01', base: root });
-test('免费试用：同一种话，不带 key，只带随机编号；听写发 base64', async () => {
-  reply = sse(CASES.compat('\n')); const b = trial(), r = await b.complete({ system: 'S', messages: ASK, tools: TOOLS }); assert.equal(r.text, '跳步了'); assert.equal(r.calls[0].name, 'annotate');
-  let q = seen.at(-1); assert.equal(q.url, '/v1/chat/completions'); assert.equal(q.headers['x-wuya-id'], 'device-id-01'); assert.equal(q.headers.authorization, undefined); assert(b.shots <= 2 && b.bytes <= 300_000, '几张图加起来不超过中转收的大小');
-  reply = json(200, { text: ' 展示。 ' }); assert.equal(await b.transcribe(new Blob(['RIFFx']), 'zh-CN'), '展示。'); q = seen.at(-1); assert.equal(q.url, '/v1/transcribe?lang=zh'); assert.equal(q.headers['content-type'], 'text/plain'); assert.equal(q.headers['x-wuya-id'], 'device-id-01');
+globalThis.screen ||= { width: 820, height: 1180 }; const PASS = 'a1'.repeat(16), trial = () => makeBrain({ kind: 'free', base: root });
+/** 先领好一张通行证：下面几条测的是领到以后的事 */
+const admit = async (o = {}) => { await pass(async () => ({ id: PASS, left: 200, of: 200, same: false, ...o }), true); };
+test('免费试用：同一种话，不带 key，只带通行证；听写发 base64', async () => {
+  await admit();   reply = sse(CASES.compat('\n')); const b = trial(), r = await b.complete({ system: 'S', messages: ASK, tools: TOOLS }); assert.equal(r.text, '跳步了'); assert.equal(r.calls[0].name, 'annotate');
+  let q = seen.at(-1); assert.equal(q.url, '/v1/chat/completions'); assert.equal(q.headers['x-wuya-pass'], PASS); assert.equal(q.headers.authorization, undefined); assert(b.shots <= 2 && b.bytes <= 300_000, '几张图加起来不超过中转收的大小');
+  reply = json(200, { text: ' 展示。 ' }); assert.equal(await b.transcribe(new Blob(['RIFFx']), 'zh-CN'), '展示。'); q = seen.at(-1); assert.equal(q.url, '/v1/transcribe?lang=zh'); assert.equal(q.headers['content-type'], 'text/plain'); assert.equal(q.headers['x-wuya-pass'], PASS);
 });
 test('免费试用：用完了、太忙、连不上，各说各的，不自动重试', async () => {
+  await admit();
   const no = (status, code, message = 'm') => json(status, { error: { code, message } }, { 'x-should-retry': 'false' }), go = async (r, f = b => b.complete({ messages: ASK }), n = 1) => { reply = r; seen.length = 0; const e = await f(trial()).then(() => null, e => e); assert(e); assert.equal(seen.length, n); return e; };
-  let e = await go(no(429, 'free_you')); assert.equal(e.code, 'quota'); assert.match(e.hint, /^今天的免费次数用完了，(今天|明天) \d+:\d\d 恢复。.*自己的 key$/); e = await go(no(429, 'free_all')); assert.equal(e.code, 'quota'); assert.match(e.hint, /大家/);
+  let e = await go(no(429, 'free_you')); assert.equal(e.code, 'quota'); assert.match(e.hint, /^免费的 200 次用完了。.*自己的 key$/); assert.equal(quota.left, 0, '另一个窗口用完的，这里也记下'); e = await go(no(429, 'free_you'), undefined, 0); assert.equal(e.code, 'quota', '之后不再把画面发出去'); await admit(); e = await go(no(429, 'free_all')); assert.equal(e.code, 'quota'); assert.match(e.hint, /大家/);
   e = await go(no(503, 'free_busy')); assert.equal(e.code, 'server'); assert.match(e.hint, /太忙/); e = await go(no(403, 'free_origin')); assert.equal(e.code, 'server'); assert.doesNotMatch(e.hint, /key 无效/);
   const hear = b => b.transcribe(new Blob(['x'])); e = await go(no(429, 'free_voice', '今天的免费语音用完了'), hear); assert.equal(e.code, 'mic'); assert.match(e.hint, /用完了，(今天|明天) \d+:\d\d 恢复/); e = await go(no(503, 'free_voice', '免费语音现在用不了'), hear, 2); assert.equal(e.code, 'mic', '听写坏了只是听不了，对话还开着'); assert.match(e.hint, /按钮关了再开/); assert(!e.offline);
   script.push(no(503, 'free_voice')); reply = json(200, { text: '展示' }); assert.equal(await hear(trial()), '展示', '只忙了一下：自己再试一次');
-  e = await makeBrain({ kind: 'free', key: 'device-id-01', base: 'http://127.0.0.1:9' }).transcribe(new Blob(['x'])).then(() => null, e => e); assert.equal(e.code, 'mic'); assert(e.offline, '断网时写在图上也不通，不能叫他改用写的'); const stop = new AbortController(); setTimeout(() => stop.abort(), 100); reply = no(503, 'free_voice'); e = await trial().transcribe(new Blob(['x']), 'zh', stop.signal).then(() => null, e => e); assert.equal(e.code, 'aborted');
-  e = await makeBrain({ kind: 'free', key: 'device-id-01', base: 'http://127.0.0.1:9' }).complete({ messages: ASK }).then(() => null, e => e); assert.equal(e.code, 'network'); assert.match(e.hint, /免费模型/); assert.throws(() => makeBrain({ kind: 'free', key: 'device-id-01', base: '' }), { code: 'config' });
+  e = await makeBrain({ kind: 'free', base: 'http://127.0.0.1:9' }).transcribe(new Blob(['x'])).then(() => null, e => e); assert.equal(e.code, 'mic'); assert(e.offline, '断网时写在图上也不通，不能叫他改用写的'); const stop = new AbortController(); setTimeout(() => stop.abort(), 100); reply = no(503, 'free_voice'); e = await trial().transcribe(new Blob(['x']), 'zh', stop.signal).then(() => null, e => e); assert.equal(e.code, 'aborted');
+  e = await makeBrain({ kind: 'free', base: 'http://127.0.0.1:9' }).complete({ messages: ASK }).then(() => null, e => e); assert.equal(e.code, 'network'); assert.match(e.hint, /免费模型/); assert.throws(() => makeBrain({ kind: 'free', base: '' }), { code: 'config' });
 });
-test('智谱拦下的回答（sensitive）：说没有回答，不当成看过了', async () => { for (const why of ['sensitive', 'content_filter']) { reply = sse(plain([{ choices: [{ delta: { content: '' }, finish_reason: why }] }])); const r = await trial().complete({ messages: ASK }).then(() => null, e => e); assert(r, why); assert.match(r.hint, /没有回答/); } });
+test('免费试用的通行证：第一次先领，之后不再领；中转不认得了就换一张再发一次；还剩几次跟着变', async () => {
+  const card = (id, left, same = false) => json(200, { id, left, of: 200, same }), ok = left => (q, r) => sse(CASES.compat('\n'), { 'x-wuya-left': String(left) })(r), urls = () => seen.map(q => q.url); await pass(() => Promise.reject(new Error('x')), true).catch(() => { }); seen.length = 0;
+  script.push(card('b2'.repeat(16), 12)); reply = sse(CASES.compat('\n')); await trial().complete({ messages: ASK }); assert.deepEqual(urls(), ['/v1/pass', '/v1/chat/completions']); assert.deepEqual(Object.keys(seen[0].body.dev).sort(), ['k', 'l', 's']); assert.equal(seen[0].headers['x-wuya-pass'], undefined); assert.equal(seen[1].headers['x-wuya-pass'], 'b2'.repeat(16)); assert.equal(quota.left, 12); seen.length = 0; await trial().complete({ messages: ASK }); assert.deepEqual(urls(), ['/v1/chat/completions']);
+  seen.length = 0; script.push(json(401, { error: { code: 'free_pass', message: 'm' } }, { 'x-should-retry': 'false' }), card('c3'.repeat(16), 0, true)); let e = await trial().complete({ messages: ASK }).then(() => null, e => e); assert.equal(e.code, 'quota'); assert.match(e.hint, /这个网络里已经有人用过/); assert.deepEqual(urls(), ['/v1/chat/completions', '/v1/pass']); seen.length = 0; e = await trial().transcribe(new Blob(['x'])).then(() => null, e => e); assert.equal(e.code, 'quota'); assert.equal(seen.length, 0, '用完了就不再发'); await admit();
+});
+test('免费试用：通行证迟迟领不到时，这一次马上能停下，下一次接着等同一张；一直领不到就说网络太慢', async t => {
+  await pass(() => Promise.reject(new Error('x')), true).catch(() => { }); seen.length = 0; let give; const cut = new AbortController(); script.push(r => { give = () => json(200, { id: 'd4'.repeat(16), left: 9, of: 200, same: false })(r); }); reply = sse(CASES.compat('\n'));
+  const a = trial().complete({ messages: ASK, signal: cut.signal }).then(() => null, e => e); while (!give) await new Promise(k => setTimeout(k, 5)); const t0 = performance.now(); cut.abort(); assert.equal((await a).code, 'aborted'); assert(performance.now() - t0 < 200);
+  const b = trial().complete({ messages: ASK }); await new Promise(k => setTimeout(k, 30)); assert.equal(seen.length, 1, '不再领第二张'); give(); assert.equal((await b).text, '跳步了'); assert.equal(quota.left, 9);
+  await pass(() => Promise.reject(new Error('x')), true).catch(() => { }); seen.length = 0; let end; script.push(r => { end = () => r.end(); }); t.mock.timers.enable({ apis: ['setTimeout'] }); const c = trial().complete({ messages: ASK }).then(() => null, e => e); while (!end) await new Promise(k => setImmediate(k)); t.mock.timers.tick(12e3); const e = await c; t.mock.timers.reset(); end(); assert.equal(e.code, 'closed'); assert.match(e.hint, /网络太慢/); await admit();
+});
+test('免费试用：别的几种不给用，各有各的说法', async () => { await admit(); for (const [s, c, code, re] of [[429, 'free_fast', 'server', /等一分钟/], [429, 'free_net', 'quota', /你所在的网络.*恢复/], [429, 'free_month', 'quota', /你所在的网络这个月/], [400, 'free_old', 'server', /关掉再打开/], [422, 'free_risk', 'server', /不能回答/]]) { reply = json(s, { error: { code: c, message: 'm' } }, { 'x-should-retry': 'false' }); const e = await trial().complete({ messages: ASK }).then(() => null, e => e); assert.equal(e.code, code, c); assert.match(e.hint, re); } });
+test('智谱拦下的回答（sensitive）：说没有回答，不当成看过了', async () => { await admit(); for (const why of ['sensitive', 'content_filter']) { reply = sse(plain([{ choices: [{ delta: { content: '' }, finish_reason: why }] }])); const r = await trial().complete({ messages: ASK }).then(() => null, e => e); assert(r, why); assert.match(r.hint, /没有回答/); } });
 test('免费额度几点恢复：换成当地时间', () => { const t = freeBack(new Date()); assert.match(t, /^(今天|明天) \d+:\d\d$/); const n = new Date(), at = new Date(Math.floor(n / 864e5 + 1) * 864e5); assert.equal(t.startsWith('今天'), at.toDateString() === n.toDateString()); });

@@ -179,9 +179,9 @@ export class Assistant {
       const images = await this.shots(type === 'guide' ? 6 : 4, type === 'guide', brain); if (cmd) { const s = this.h.perc.snip(cmd); if (s) images.push({ ...await encodeJpeg(s, { maxEdge: 520, maxBytes: 120_000 }), caption: '图：他最后写的几笔，单独画出来。' }); } if (gone()) throw new ProviderError('aborted');
       const structure = this.h.perc.describe(changed) + (this.skipped ? `\n（还有 ${this.skipped} 个视图这次没有附图）` : ''); this.unshown = this.skipped || 0; this.skipped = 0;
       // 正文逐句过一遍泄底检查，再显示和朗读。连着前面的一起查：答案可能被逗号切成两句。朗读前再看一眼开关：他可能刚关掉声音，或正在说话
-      const sp = chat ? this.h.sentencer(s => {
+      const sp = chat ? this.h.sentencer((s, t = s) => {
         if (leak || !s.trim() || gone()) return; if (!out && /^无[。.]?$/.test(s.trim())) { none = true; return; }
-        leak = K.leaksAny(out + s, heard); if (leak) return; out += s; if (own) this.ui.caption('ai', out, false); if (this.voice && !this.talking()) mouth?.speak(s);
+        leak = K.leaksAny(out + s, heard); if (leak) return; out += t; if (own) this.ui.caption('ai', out, false); if (this.voice && !this.talking()) mouth?.speak(s);
       }) : null;
       const res = await brain.complete({
         system: brainSystem(), messages: brainMessage({ structure, images, gaps: this.act.forPrompt(), log: this.log, task: TASK[type]({ text, max, open, part, cmd, beside, picked: this.picked(), offered: asked }) }),

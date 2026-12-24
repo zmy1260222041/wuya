@@ -12,5 +12,6 @@ try {
   const name = await p.innerText('#boardName'); await p.waitForTimeout(1500); srv.close(); await ctx.setOffline(true);
   await p.reload(); await booted(); assert.equal(await p.innerText('#boardName'), name);
   const kept = await p.evaluate(async () => { const m = await import('/src/main.js'); let n = 0; const o = m.board.items || m.board.objs || m.board.all; for (const _ of (typeof o === 'function' ? m.board.all() : o.values())) n++; return n; }); console.log('断网重开后笔画', kept); assert.equal(kept, 1);
+  const q = await ctx.newPage(); await q.goto(srv.url + 'privacy.html').catch(() => {}); assert.equal(await q.locator('#orb').count(), 0, '打不开隐私说明时，不能拿画板顶上');
 } catch (e) { ok = false; errs.push(e.message); }
 console.log(errs.join('\n') || 'offline ok'); await b.close(); process.exit(ok && !errs.length ? 0 : 1);

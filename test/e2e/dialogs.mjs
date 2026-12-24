@@ -3,7 +3,7 @@ import { jobs, open, shot } from './lib.mjs'; import assert from 'node:assert';
 process.env.LC_ALL ||= 'C.UTF-8';      // 没有中文环境的机器上，Chromium 会把中文文件名换成 download
 const init = () => { if (!localStorage.getItem('wuya.cfg')) localStorage.setItem('wuya.cfg', JSON.stringify({ keys: { gemini: 'test-key' }, brain: 'gemini', voiceMode: 'stream', voiceOn: false, hear: false, liveSeen: true, pen: true })); };
 const sse = L => L.map(x => 'data: ' + JSON.stringify(x) + '\n\n').join(''), H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, GEMINI = 'https://generativelanguage.googleapis.com/**';
-const say = p => p.evaluate(() => { const t = s => { const e = document.querySelector('#line ' + s); return e.hidden || e.classList.contains('off') ? '' : e.textContent; }; return { q: t('.q'), u: t('.u'), a: t('.a'), tip: t('.tip') }; }), until = async (p, f, what) => { for (let i = 0; i < 80; i++) { const v = await f(); if (v) return v; await p.waitForTimeout(50); } throw new Error('没等到：' + what); };
+const say = p => p.evaluate(() => { const t = s => { const e = document.querySelector('#line ' + s); return e.hidden || e.classList.contains('off') ? '' : e.textContent.replace(/AI 生成$/, ''); }; return { q: t('.q'), u: t('.u'), a: t('.a'), tip: t('.tip') }; }), until = async (p, f, what) => { for (let i = 0; i < 80; i++) { const v = await f(); if (v) return v; await p.waitForTimeout(50); } throw new Error('没等到：' + what); };
 const main = (p, f, a) => p.evaluate(new Function('a', `return import('/src/main.js').then(m => (${f})(m, a))`), a);
 let good = 0, bad = 0;
 const page = async (name, f, o) => {

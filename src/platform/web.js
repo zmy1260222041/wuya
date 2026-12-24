@@ -2,7 +2,7 @@
 // 画布、感知、导师逻辑都不直接碰运行环境；换平台只需要再写一个同样形状的对象：
 //   name, where, canAuto, usesKeys, free, ready(), openStore(), saveFile(name, blob), makeBrain(), makeLive(hooks), makeEars(brain), makeMouth(), unlock()
 import { Store } from '../store.js';
-import { VOICES, freeId, keyOf, settle, voiceBlocked } from '../config.js';
+import { VOICES, keyOf, settle, voiceBlocked } from '../config.js';
 import { FREE_URL } from '../free.js';
 import { ProviderError } from '../ai/errors.js';
 import { KINDS as ALL, makeBrain } from '../ai/providers/llm.js';
@@ -24,7 +24,7 @@ export function webPlatform({ cfg, needKey }) {
     get free() { return cfg.brain === 'free'; }, get canAuto() { return !this.free; }, usesKeys: true, ready: () => cfg.brain === 'free' || !!keyOf(cfg, cfg.brain) && !lost(), settle: () => settle(cfg), KINDS, makeBrainFor: makeBrain, unlock: Audio.unlockAudio,
     async openStore() { return Store.open(); },
     saveFile,
-    async makeBrain() { const kind = cfg.brain; if (kind === 'free') return makeBrain({ kind, key: freeId(), base: FREE_URL }); if (lost()) needKey(); else keyFor(kind); return makeBrain({ kind, key: keyOf(cfg, kind), base: cfg.bases[kind] || '', model: cfg.models[kind] || '' }); },   // 缺地址时由 makeBrain 说清楚
+    async makeBrain() { const kind = cfg.brain; if (kind === 'free') return makeBrain({ kind, base: FREE_URL }); if (lost()) needKey(); else keyFor(kind); return makeBrain({ kind, key: keyOf(cfg, kind), base: cfg.bases[kind] || '', model: cfg.models[kind] || '' }); },   // 缺地址时由 makeBrain 说清楚
     async makeLive(hooks) {
       const V = VOICES[cfg.voiceMode]; if (!V.vendor) return null;
       const key = keyFor(V.vendor), no = voiceBlocked(cfg); if (no) need(no);

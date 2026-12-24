@@ -6,7 +6,7 @@ const SCOPE = self.registration.scope;
 const SLOW_MS = 3000;
 const REF = /["'`(]((?:\.{0,2}\/)?[\w./-]+\.(?:m?js|css|svg|png|woff2|webmanifest))["'`)]/g;
 
-const mine = url => url.startsWith(SCOPE) && !new URL(url).pathname.includes('/relay/');
+const mine = url => url.startsWith(SCOPE) && !/\/(relay|v1|log|status|privacy(\.html)?)(\/|$)/.test(new URL(url).pathname);
 
 self.addEventListener('install', e => e.waitUntil(precache().then(takeOver)));
 self.addEventListener('activate', e => e.waitUntil(activate()));

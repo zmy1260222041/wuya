@@ -35,6 +35,7 @@ test('切句：去掉 Markdown 记号，乘号保留', () => {
   same('---\n好的👍。', ['好的。']);
 });
 test('切句：结果在句子完整时立刻交出，不等 end', () => {
+  { const T = '你可以在图上把这几样分别连到它们各自解决的问题上，看看还缺哪一块。'; for (const step of [1, 3, 99]) { const say = [], see = [], s = sentencer((x, y) => { say.push(x); see.push(y); }); for (let i = 0; i < T.length; i += step) s.push(T.slice(i, i + step)); s.end(); assert.equal(see.join(''), T, '屏幕上逗号还在'); assert.equal(say.length, 2); assert(!say[0].endsWith('，'), '念的不带'); } }
   const out = [], s = sentencer(x => out.push(x)); s.push('你好。再'); assert.deepEqual(out, ['你好。']); s.push('见'); assert.equal(out.length, 1); s.end(); assert.deepEqual(out, ['你好。', '再见']);
 });
 

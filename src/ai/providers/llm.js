@@ -2,6 +2,7 @@
 // 都是网页直接 fetch + SSE；不允许直连的服务由用户把 base 改成自己的中转。
 import { ProviderError, httpError, netError } from '../errors.js';
 import { freeBack } from '../../config.js';
+import { note, pass, quota } from '../../pass.js';
 
 /* ---------- 可选项（设置页用） ---------- */
 // 默认模型取“看得清手写、能判断逻辑、又不慢”的一档；每组第一个是默认，后面依次是更快的和更强的。
@@ -27,6 +28,7 @@ for (const k of Object.values(KINDS)) Object.assign(k, { model: k.models[0], nee
 
 /* ---------- 常量 ---------- */
 const MAX_OUT = 8192;        // 思考也算在里面，给小了会没写完就停
+const PASS_MS = 12_000;      // 领通行证只是一来一回，这么久没回来就当没连上
 const IDLE_MS = 60_000;      // 这么久没有任何数据就当断了（iPad 切网络时连接会悄悄死掉）
 const RETRY_WAIT = 2, RETRY_MAX = 20;  // 秒。retry-after 跨域时不一定读得到（Anthropic 公开，Gemini 不公开），读不到就等 2 秒；要等太久不如直接告诉用户
 const EAR = { gemini: 'gemini-3.5-flash-lite', openai: 'gpt-transcribe' };
@@ -68,7 +70,7 @@ async function* events(body, touch) {
 
 /** 出错的响应 → ProviderError：补上各家自己的约定，并抹掉报错里可能回显的 key */
 function fault(status, body, key) {
-  const free = /"code":"(free_\w+)"/.exec(body)?.[1]; if (free) return freeFault(free, body); if (key) body = body.replaceAll(key, '***');
+  const free = /"code":"(free_\w+)"/.exec(body)?.[1]; if (free) return freeFault(free, body); if (/error code: 1027|Error 1027/i.test(body)) return freeFault('free_all', body); if (key) body = body.replaceAll(key, '***');
   if ([200, 404, 405].includes(status) && /^\s*</.test(body)) return new ProviderError('config', `HTML instead of API response (${status})`, '接口地址不对：返回的是网页，不是接口数据。检查地址，是不是漏了 /v1');
   if (status === 401 && body.includes('CORS requests are not allowed')) return new ProviderError('network', 'CORS disabled for this organization', '这个组织不允许网页直连，需要填写中转地址');
   if (status === 400 && body.includes('API_KEY_INVALID')) status = 401;   // Gemini 的坏 key 是 400
@@ -78,8 +80,16 @@ function fault(status, body, key) {
 
 const MISS = '刚才那句没听成，把按钮关了再开就能接着说';
 const OWN = '想接着用，可以在设置里换成自己的 key';
+/** same：没带通行证来领，是按设备和网络认出来的，也可能是别人的同款设备 */
+const used = same => new ProviderError('quota', 'used up', `${same ? `这个网络里已经有人用过，免费的 ${quota.of} 次合着算，已经用完了` : `免费的 ${quota.of} 次用完了`}。${OWN}`);
 function freeFault(code, body) {
-  if (code === 'free_you') return new ProviderError('quota', body, `今天的免费次数用完了，${freeBack()} 恢复。${OWN}`);
+  if (code === 'free_you') { note(0); return used(); }      // 另一台、另一个窗口用完的：这里也记下，不再把画面发出去
+  if (code === 'free_pass') return Object.assign(new ProviderError('server', body, '免费试用没有接上，再试一次'), { lost: true });
+  if (code === 'free_fast') return new ProviderError('server', body, '太快了，等一分钟再来');
+  if (code === 'free_old') return new ProviderError('server', body, '网页更新了，把它关掉再打开');
+  if (code === 'free_risk') return new ProviderError('server', body, '这次的内容，模型不能回答');
+  if (code === 'free_net') return new ProviderError('quota', body, `你所在的网络今天用得太多，${freeBack()} 恢复。${OWN}`);
+  if (code === 'free_month') return new ProviderError('quota', body, `你所在的网络这个月的免费次数用完了。${OWN}`);
   if (code === 'free_all') return new ProviderError('quota', body, `今天大家一起把免费额度用完了，${freeBack()} 恢复。${OWN}`);
   if (code === 'free_voice') return new ProviderError('mic', body, /用完/.test(body) ? `今天的免费语音用完了，${freeBack()} 恢复` : MISS);
   return new ProviderError('server', body, code === 'free_busy' ? '免费模型现在太忙，过一会儿再试' : code === 'free_origin' ? '这个网址不能用免费模型，请在设置里填自己的 key' : '免费模型没有收下这次的内容。可以在设置里换成自己的 key');
@@ -99,13 +109,13 @@ async function post(url, headers, body, key, io) {
 }
 
 /** 所有请求的外壳：合并取消信号、看门狗、把各种异常归成 ProviderError */
-async function guarded(signal, key, work) {
+async function guarded(signal, key, work, ms = IDLE_MS) {
   const idle = new AbortController(); let timer;
-  const io = { open: false, signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal, touch() { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); } };
+  const io = { open: false, signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal, touch() { clearTimeout(timer); timer = setTimeout(() => idle.abort(), ms); } };
   try { io.touch(); return await work(io); }
   catch (e) {
     if (signal?.aborted) throw new ProviderError('aborted', 'aborted', '已停止');
-    if (idle.signal.aborted) throw new ProviderError('closed', 'idle timeout', '等了一分钟没有任何回应，已放弃这次请求');
+    if (idle.signal.aborted) throw new ProviderError('closed', 'idle timeout', ms < IDLE_MS ? '网络太慢，没连上免费模型，再试一次' : '等了一分钟没有任何回应，已放弃这次请求');
     if (e instanceof ProviderError) throw e;
     if (e.status) throw fault(e.status, JSON.stringify({ error: { message: e.message } }), key);
     // JSON 解析错误会引用原文片段，里面可能有 key，不外传
@@ -265,8 +275,8 @@ const compat = {
     throw CUT;
   },
 };
-/** 免费中转：说的是同一种话，不带 key，只带一个随机编号 */
-const free = { ...compat, auth: id => ({ 'x-wuya-id': id }), tune: () => ({}) };
+/** 免费中转：说的是同一种话，不带 key，只带通行证 */
+const free = { ...compat, auth: id => ({ 'x-wuya-pass': id }), tune: () => ({}) };
 /** 完整的 JSON 对象，否则 null */
 const parse = s => { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : null; } catch { return null; } };
 
@@ -293,7 +303,7 @@ async function toB64(blob) {
 }
 
 /* ---------- 对外 ---------- */
-/** free 的 key 位置放的是随机编号，见 config.js 的 freeId */
+/** free 不用给 key，要发的时候才去拿通行证 */
 export function makeBrain({ kind, key, base, model }) {
   const K = KINDS[kind], D = DIALECT[kind];
   key = (key || '').trim(); base = (base || '').trim().replace(/\/+$/, '') || K.base; model = (model || '').trim();
@@ -302,12 +312,20 @@ export function makeBrain({ kind, key, base, model }) {
   model ||= kind === 'compat' ? PRESETS.find(p => p.base === base)?.model || '' : K.model;
 
   const check = () => {
+    if (kind === 'free') return;
     if (!key) throw new ProviderError('auth', 'missing key', '还没有填写 API key');
     if (!/^[\x21-\x7e]+$/.test(key)) throw new ProviderError('auth', 'malformed key', 'API key 里混进了别的字符，请重新粘贴');
     if (!/^https?:\/\//.test(base)) throw new ProviderError('config', 'bad base url', '接口地址要以 https:// 开头');
     if (!model) throw new ProviderError('config', 'missing model', '还没有填写模型名');
   };
 
+  /** 免费的：先拿到通行证。中转说不认得这张了，就重新领一张再试一次。领的时候不跟着这一次取消：听写和看图可能在等同一张。但这一次自己要马上放手，不然关掉再打开时，旧的还占着位置，新的就不发了 */
+  async function admitted(io, go) {
+    if (kind !== 'free') return go();
+    const cut = new Promise((_, no) => { const f = () => no(new ProviderError('aborted')); io.signal.aborted ? f() : io.signal.addEventListener('abort', f, { once: true }); }); cut.catch(() => { });
+    const get = async fresh => { const r = await Promise.race([cut, pass(b => guarded(null, '', async io => (await post(`${base}/pass`, { 'content-type': 'application/json' }, JSON.stringify(b), '', io)).json(), PASS_MS), fresh)]); io.touch(); if (!quota.left) throw used(r.same); key = r.id; };
+    await get(); try { return await go(); } catch (e) { if (!e.lost) throw e; await get(true); return go(); }
+  }
   const plain = new Set();   // 不认压低思考字段的模型。听写和分析用的不是同一个模型，要分开记
   async function send(req, io) {
     const go = tune => post(D.url(base, req.model), { 'content-type': 'application/json', ...D.auth(key) }, JSON.stringify(D.body({ ...req, tune })), key, io);
@@ -333,7 +351,7 @@ export function makeBrain({ kind, key, base, model }) {
       },
     };
     return guarded(signal, kind === 'free' ? '' : key, async io => {
-      const r = await send({ model: as, system, turns: normalize(messages, kind, as), tools, max }, io); io.open = true;
+      const r = await admitted(io, () => send({ model: as, system, turns: normalize(messages, kind, as), tools, max }, io)); io.open = true; if (kind === 'free') note(r.headers.get('x-wuya-left'));
       const f = await D.read(events(r.body, io.touch), out); live();
       if (f.end === 'ok' && !res.broken) res.raw = { kind, model: as, items: f.items };
       return Object.assign(res, { end: f.end, why: f.why });
@@ -368,9 +386,9 @@ export function makeBrain({ kind, key, base, model }) {
     return guarded(signal, key, async io => { const r = await post(`${base}/audio/transcriptions`, bearer(key), f, key, io); io.open = true; return spoken((await r.json()).text); });
   };
   if (kind === 'free') brain.transcribe = async (wav, lang, signal) => {
-    check(); const body = await toB64(wav), go = () => guarded(signal, '', async io => { const r = await post(`${base}/transcribe?lang=${(lang || 'zh').split('-')[0]}`, { 'content-type': 'text/plain', ...D.auth(key) }, body, '', io); io.open = true; return spoken((await r.json()).text || ''); });
+    const body = await toB64(wav), go = () => guarded(signal, '', async io => { const r = await admitted(io, () => post(`${base}/transcribe?lang=${(lang || 'zh').split('-')[0]}`, { 'content-type': 'text/plain', ...D.auth(key) }, body, '', io)); io.open = true; return spoken((await r.json()).text || ''); });
     for (let again = true; ; again = false) try { return await go(); } catch (e) {      // 听写偶尔忙一下很常见：再试一次，还不行才说听不了
-      if (e.code === 'aborted' || e.code === 'mic' && /用完/.test(e.hint)) throw e; if (again) { await nap(1, signal || new AbortController().signal).catch(() => { throw new ProviderError('aborted'); }); continue; }
+      if (e.code === 'aborted' || e.code === 'quota' || e.code === 'mic' && /用完/.test(e.hint)) throw e; if (again) { await nap(1, signal || new AbortController().signal).catch(() => { throw new ProviderError('aborted'); }); continue; }
       throw e.code === 'network' ? Object.assign(new ProviderError('mic', e.message, '网断了，连上以后把按钮关了再开'), { offline: true }) : new ProviderError('mic', e.message, MISS);
     }
   };

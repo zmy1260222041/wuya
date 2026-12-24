@@ -1,5 +1,6 @@
 import { PACE } from './ai/tutor.js';
-import { freeBack, keyOf, putKey, sameParty, voiceBlocked, wrongKey } from './config.js';
+import { keyOf, putKey, sameParty, voiceBlocked, wrongKey } from './config.js';
+import { recall } from './pass.js';
 const $ = id => document.getElementById(id);
 const el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
 
@@ -20,7 +21,7 @@ export function fitVoice(cfg, VOICES) {
 }
 
 /** 开着时，内容会发给谁 */
-export function whom(cfg, plat, VOICES) { if (cfg.brain === 'free') return '智谱和 Cloudflare 的免费模型'; const v = VOICES[cfg.voiceMode]?.vendor, K = plat.KINDS, k = cfg.brain, at = cfg.bases.compat, name = k => (sameParty(k, '', cfg.bases[k] || '') ? K[k].label : cfg.bases[k].replace(/^https?:\/\/|\/.*$/g, '')), a = k !== 'compat' ? name(k) : K.compat.presets.find(p => p.base === at)?.label || at || K.compat.label;
+export function whom(cfg, plat, VOICES) { if (cfg.brain === 'free') return ' DeepSeek、智谱或 Cloudflare 的模型'; const v = VOICES[cfg.voiceMode]?.vendor, K = plat.KINDS, k = cfg.brain, at = cfg.bases.compat, name = k => (sameParty(k, '', cfg.bases[k] || '') ? K[k].label : cfg.bases[k].replace(/^https?:\/\/|\/.*$/g, '')), a = k !== 'compat' ? name(k) : K.compat.presets.find(p => p.base === at)?.label || at || K.compat.label;
   return !cfg.hear ? a : v ? (v !== k ? `${a} 和 ${name(v)}` : a) : /^(gemini|openai)$/.test(k) ? a : `${a}，说的话先由浏览器自带的听写（苹果或谷歌）转成文字`; }
 
 let draft = '';       // 填在框里、还没存下的 key。关掉设置也先留着：下次打开还在框里，说明为什么没存
@@ -83,7 +84,7 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog })
   }
   function model(k) {
     const K = KINDS[k], P = K.presets?.find(p => p.base === cfg.bases[k]) || K, F = [field('用哪家', select(Object.entries(KINDS).map(([i, x]) => [i, x.label]), k, pick(v => { cfg.brain = v; }, true)))];
-    if (k === 'free') return [h3('模型'), ...F, el('p', { className: 'why', textContent: `额度是大家分着用的，每人每天几十次：看一眼图、答你一句，都算一次；听你说话最多约 15 分钟。${freeBack()} 恢复。` }), el('p', { className: 'why', textContent: `想用自己的：在上面换一家，再粘贴它的 key。看得更准，不限次数；Gemini 和 OpenAI 的还能实时语音${plat.where === 'app' ? '，其他家在主屏幕 App 里不能用说的' : ''}。` })];
+    const quota = k === 'free' && recall(); if (quota) return [h3('模型'), ...F, el('p', { className: 'why', textContent: `每人一共 ${quota.of} 次${quota.left === null ? '' : `，还剩 ${quota.left} 次`}：看一眼图、答你一句，都算一次。听你说话每天最多约 15 分钟。` }), el('p', { className: 'why', textContent: `想用自己的：在上面换一家，再粘贴它的 key。看得更准，不限次数；Gemini 和 OpenAI 的还能实时语音${plat.where === 'app' ? '，其他家在主屏幕 App 里不能用说的' : ''}。` })];
     if (K.presets) F.push(field('平台', select([['', '自定义'], ...K.presets.map(p => [p.base, p.label])], K.presets.some(p => p.base === cfg.bases[k]) ? cfg.bases[k] : '', pick(v => { const p = K.presets.find(q => q.base === v); cfg.bases[k] = v; if (p) cfg.models[k] = p.model; else more = true; }))));
     F.push(field('API key', text('password', draft || keyOf(cfg, k), P.keyHint, v => setKey(k, v)), keyNote(k)));
     const D = el('details', { open: more }, el('summary', { textContent: '模型和接口地址' }), K.presets && P === K ? field('模型', text('text', cfg.models[k], '模型名', change(v => { cfg.models[k] = v; }))) : field('模型', select([...new Set([cfg.models[k] || P.model, ...P.models])].map(m => [m, m]), cfg.models[k] || P.model, change(v => { cfg.models[k] = v; }))),
@@ -100,7 +101,7 @@ export function openSettings({ cfg, plat, VOICES, apply, reset, side, keepLog })
     }
     const who = usesKeys ? `${k === 'free' ? '' : ' '}${whom(cfg, plat, VOICES)}` : '', what = `画面${cfg.hear ? '和你说的话' : ''}`;
     return [h3('实时对话'), el('p', { className: 'why', textContent: usesKeys && k !== 'free' ? `角上的对话按钮一开，它就看你的图${cfg.hear ? '、听你说' : ''}；一关，全部停下。开着时${what}会发给${who}。`
-      : `角上的对话按钮一开，它先看一遍你的图；之后只在你${cfg.hear ? '说完话、' : ''}圈住一块点一下，或者正问着你、你写完停下来的时候再看。一关，全部停下。${usesKeys ? `开着时${what}会发给${who}。` : '这一版用你自己的 Claude 账号和额度，不需要 key。'}` }), ...F];
+      : `角上的对话按钮一开，它先看一遍你的图；之后只在你${cfg.hear ? '说完话、' : ''}圈住一块点一下，或者正问着你、你写完停下来的时候再看。一关，全部停下。${usesKeys ? `开着时${what}会发给${who}。` : '这一版用你自己的 Claude 账号和额度，不需要 key。'}` }), el('p', { className: 'why' }, '它的话由 AI 生成，可能有错，仅供参考。', ...(usesKeys ? [el('a', { href: 'privacy.html', target: '_blank', rel: 'noopener', textContent: '内容会去哪，存了什么' })] : [])), ...F];
   }
   const keyFirst = usesKeys && cfg.brain !== 'free' && !keyOf(cfg, cfg.brain);      // 哪组在前，打开时定一次：填好 key 的那一刻不会上下对调
   /** 正按着、下拉正开着，就等一等再重画：不然手指下的开关、正在选的列表被换掉，这一下就白点了 */

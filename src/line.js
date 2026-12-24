@@ -1,5 +1,6 @@
 // 屏幕上那一行字。导师的每句话都从这里出来：问题、提示、征询、展示、回答、出错。没有底框，没有按钮，笔和手指直接穿过去。
 // 从上到下：正在问的问题（一直留着）→ 他说的话（灰，一行）→ 跟在后面的一句 → 小字说明 → 打字的地方。
+// 字尾的“AI 生成”是法规和模型服务商都要求的：有问题就跟着问题，没有就跟着那一句。程序自己说的（出错、还在想）不带。
 // 放在屏幕下方或上方，出字之前先挑：不盖住它正在问的地方，不压工具环，也不压他刚写的字。
 
 const HOLD = t => 4000 + [...t].length * 250;      // 读完要多久：和 watch.js 用同一个阅读速度
@@ -15,7 +16,7 @@ class Slot {
   /** 接着写：和已经写出来的开头相同，就从那里往下写，不重来 */
   set(text, { names = [], hold = 0, whole = false } = {}) {
     clearTimeout(this.t); cancelAnimationFrame(this.raf); const L = [...text], O = [...this.text]; let k = 0; while (k < this.n && k < L.length && O[k] === L[k]) k++;
-    this.text = text; this.names = names; this.n = this.still || whole ? L.length : k < Math.min(this.n, L.length) * .6 ? 0 : k; this.el.classList.remove('off'); this.el.classList.toggle('long', L.length > 90); this.el.hidden = !text; this.paint();
+    this.text = text; this.names = names; this.n = this.still || whole ? L.length : k < Math.min(this.n, L.length) * .6 ? 0 : k; if (!this.n) this.lit = false; this.el.classList.remove('off'); this.el.classList.toggle('long', L.length > 90); this.el.hidden = !text; this.paint();
     if (hold && text) this.t = setTimeout(() => this.fade(), hold);
   }
   fade(then) { this.el.classList.add('off'); clearTimeout(this.t); this.t = setTimeout(() => { this.set(''); this.gone?.(); }, this.still ? 0 : 500); }
@@ -29,6 +30,8 @@ class Slot {
       if (!part) continue; const L = [...part], a = L.slice(0, left).join(''), b = L.slice(Math.max(0, left)).join(''); left = Math.max(0, left - L.length);
       const e = document.createElement(this.names.includes(part.slice(1, -1)) ? 'em' : 'span'); e.append(a); if (b) { const g = document.createElement('span'); g.className = 'yet'; g.append(b); e.append(g); } out.push(e);
     }
+    // 回答是一截一截来的：标签亮过一次就一直留着，不跟着一明一灭
+    if (this.by && this.text) { this.lit ||= this.n >= [...this.text].length; const e = document.createElement('small'); e.className = this.lit ? 'by' : 'by yet'; e.textContent = 'AI 生成'; out.push(e); }
     this.el.replaceChildren(...out);
   }
 }
@@ -37,7 +40,7 @@ export class Line {
   /** root: #line。say(text)：他打完一句，没办成返回 false。hooks: avoid() → { hard: 工具环和对话按钮, top: 顶栏, toast }；nodes() → 正在问的那几处；ink() → [[框, 是不是最近写的]]；idle()：没有字了；tap()：点了这一行；pen(事件)：笔从打字的地方起笔 */
   constructor(root, { say, avoid, nodes = () => [], ink = () => [], idle = () => { }, tap = () => { }, pen = () => { } }) {
     const q = s => root.querySelector(s), still = matchMedia('(prefers-reduced-motion:reduce)').matches; Object.assign(this, { root, avoid, nodes, ink, idle, still, slot: 'low', hopAt: -1e9, aside: false, kb: 0, offering: false });
-    this.q = new Slot(q('.q'), still); this.u = new Slot(q('.u'), still); this.a = new Slot(q('.a'), still); this.tipEl = q('.tip'); this.voice = q('.sr'); this.form = q('form'); this.input = q('input'); this.tipEl.hidden = true;
+    this.q = new Slot(q('.q'), still); this.q.by = true; this.u = new Slot(q('.u'), still); this.a = new Slot(q('.a'), still); this.tipEl = q('.tip'); this.voice = q('.sr'); this.form = q('form'); this.input = q('input'); this.tipEl.hidden = true;
     for (const s of [this.q, this.u, this.a]) s.gone = () => { this.seat(); if (this.empty) this.idle(); };
     this.q.el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); tap(); } };
     this.form.onsubmit = async e => { e.preventDefault(); const t = this.input.value.trim(); if (!t) return this.close(); this.input.value = ''; this.close(); const r = await say(t); if ((r === false || r === null) && !this.input.value) { this.input.value = t; if (r === false) this.open(false); } };      // 没发出去：把字还给他。null：对话已经关了，先留着，再打开时还在
@@ -46,12 +49,12 @@ export class Line {
     this.input.onkeydown = e => { if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) this.close(); }; this.input.onblur = () => setTimeout(() => { if (document.activeElement !== this.input && !this.input.value) this.close(); }, 120);
   }
   /** 问题、提示、展示。一直留着，直到换成别的或了结；换的时候重新挑位置。pre：先回应他刚写的 */
-  ask(text, { pre = '', names = [] } = {}) { const all = [pre, text].filter(Boolean).join('\n'); this.offering = false; this.a.set(''); this.u.set(''); this.q.set(all, { names }); this.q.el.setAttribute('aria-label', '重新圈出这一问：' + all); if (!all) { this.seat(); if (this.empty) this.idle(); return; } this.voice.textContent = all; this.choose(); this.q.run(); }
+  ask(text, { pre = '', names = [] } = {}) { const all = [pre, text].filter(Boolean).join('\n'); this.offering = false; this.a.set(''); this.u.set(''); this.q.set(all, { names }); this.q.el.setAttribute('aria-label', `重新圈出这一问：${all}（AI 生成）`); if (!all) { this.seat(); if (this.empty) this.idle(); return; } this.voice.textContent = all + '（AI 生成）'; this.choose(); this.q.run(); }
   /** 跟在问题后面的一句，留到下一句来；空串是收起。offer：在等他答复 */
   add(text, { offer = false } = {}) { this.offering = offer && !!text; this.a.el.classList.toggle('offer', this.offering); if (!text) { if (this.a.text && !this.a.el.classList.contains('off')) this.a.fade(); return; } this._say(text, {}); }
   /** 回答、闲聊：读完就淡掉。done 为 false 时后面还有字要来 */
-  say(text, done = true) { this.offering = false; this._say(text, { hold: done ? HOLD(text) : 20000 }, done); }
-  _say(text, o, done = true) { const first = this.empty; this.u.set(''); this.a.set(text, o); if (done) this.voice.textContent = text; first ? this.choose() : this.seat(); this.a.run(); }
+  say(text, done = true, ai = true) { this.offering = false; this._say(text, { hold: done ? HOLD(text) : 20000 }, done, ai); }
+  _say(text, o, done = true, ai = true) { const first = this.empty; this.a.by = ai && !this.q.text; this.u.set(''); this.a.set(text, o); if (done) this.voice.textContent = text + (ai ? '（AI 生成）' : ''); first ? this.choose() : this.seat(); this.a.run(); }
   /** 他说的话：只留一行，太长就留结尾 */
   user(text, done) { if (this.offering || this.a.el.classList.contains('off')) { this.offering = false; this.a.set(''); } const L = [...text], n = Math.max(12, Math.floor(this.width() / 17) - 1); this.u.set(L.length > n ? '…' + L.slice(-n).join('') : text, { whole: true, hold: done ? 3000 + n * 60 : 20000 }); this.empty ? this.choose() : this.seat(); }
   /** 小字说明。ms 为 0 就一直留着；keep 毫秒内不被别的说明顶掉；type：点它就能打字 */
@@ -92,7 +95,7 @@ export class Line {
   /** 放在这一处要压到什么。mine：只算他刚写的 */
   cost(which) { this.put(this.place(which)); const b = this.box(), A = this.avoid(); if (!b) return 0; if (this.q.text && !this.kb) { const w = this.span(this.root.offsetWidth) / 2, m = (b[0] + b[2]) / 2; b[0] = Math.min(b[0], m - w); b[2] = Math.max(b[2], m + w); b[3] = Math.max(b[3], this.q.el.getBoundingClientRect().bottom + lane()); } let c = which === 'high' ? 30 : 0; for (const r of A.hard) if (hit(b, r)) c += 1500; for (const n of this.nodes()) if (hit(b, n, 18)) c += 1000; for (const [r, mine] of this.ink()) if (hit(b, r)) c += mine ? 60 : 4; return c; }
   /** 出新话之前挑一处。返回压不压得到所指的地方 */
-  choose() { const lo = this.cost('low'), hi = this.cost('high'); this.slot = hi < lo ? 'high' : 'low'; this.hopAt = -1e9; this.seat(); return Math.min(lo, hi) >= 1000; }
+  choose() { this.seat(); const lo = this.cost('low'), hi = this.cost('high'); this.slot = hi < lo ? 'high' : 'low'; this.hopAt = -1e9; this.seat(); return Math.min(lo, hi) >= 1000; }
 
   /** 工具环被拖走了、“回去”的按钮后来才冒出来：压着了就换一处 */
   mind() { if (this.empty || this.typing) return; this.cost(this.slot) >= 1500 ? this.choose() : this.seat(); }

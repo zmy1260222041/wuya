@@ -21,7 +21,7 @@ export function settle(c) {
 }
 /** 免费额度几点恢复：世界时零点，换成当地时间说 */
 export function freeBack(now = new Date()) { const t = new Date(Math.floor(now / 864e5 + 1) * 864e5), day = t.toDateString() === now.toDateString() ? '今天' : '明天'; return `${day} ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`; }
-/** 这台设备的随机编号，只用来数今天用了几次免费的，和认出操作日志里的同一位访客。和姓名、账号、画板都没有关系 */
+/** 这台设备的随机编号，只用来认出操作日志里的同一位访客。和姓名、账号、画板都没有关系，和免费次数也没有关系（那个见 pass.js） */
 export function freeId() { const N = 'wuya.id'; let v = ''; try { v = localStorage.getItem(N) || ''; } catch { /* 存储不可用 */ } if (!v) { v = freeId.v ||= [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem(N, v); } catch { /* 这次开着时先用着 */ } } return v; }
 
 /* ---------- key 归谁 ---------- */
