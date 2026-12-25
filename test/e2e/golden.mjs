@@ -3,10 +3,10 @@
 import assert from 'node:assert'; import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { S, finish, it, logPage, say, until, visit } from './chain.mjs';
 const DIR = new URL('../golden/', import.meta.url), out = {};
-const TALK = [['我想学牛顿第一定律', '好。冰面上推一下石头，它为什么会停下来？'], ['因为有摩擦力', '那要是一点摩擦都没有，它会怎么样？'], ['喂喂喂', '我在，听得到。石头那一问，你想到哪了？'], ['今天晚上吃什么呀', '旁人'], ['应该会一直滑下去', '这就是你自己说出来的第一定律。再想想：它一直滑，需要有什么在推它吗？']];
+const TALK = [['我想学牛顿第一定律', '答：好。冰面上推一下石头，它为什么会停下来？'], ['因为有摩擦力', '答：那要是一点摩擦都没有，它会怎么样？'], ['喂喂喂', '答：我在，听得到。石头那一问，你想到哪了？'], ['今天晚上吃什么呀', '旁'], ['应该会一直滑下去', '答：这就是你自己说出来的第一定律。再想想：它一直滑，需要有什么在推它吗？']];
 const { r: talk } = await visit(async T => {
   const L = ['（打开一张空画板，点一下角上的对话按钮）']; let n = 0; const told = async () => { const a = await T.spoke(); for (const x of a.slice(n)) L.push('导师念：' + x); n = a.length; }; await told();
-  for (const [q, a] of TALK) { S.model = say(a); L.push('', '他说：' + q); await T.talk(q, 900, { voice: a !== '旁人' }); if (a === '旁人') await T.p.waitForTimeout(4500); await until(async () => !(await T.p.evaluate(async () => (await import('/src/main.js')).ai.mouth?.speaking)), '念完'); await T.p.waitForTimeout(500); const m = n; await told(); if (a === '旁人') { L.push(n === m ? '（没有出声）' : '（出声了）'); } L.push('屏幕上：' + (await T.line()).split('\n').map(x => x.trim()).filter(x => x && !/（AI 生成）$/.test(x)).join(' ｜ ').replace(/AI 生成$/, '　〔AI 生成〕')); }
+  for (const [q, a] of TALK) { S.model = say(a); L.push('', '他说：' + q); await T.talk(q, 900, { voice: a !== '旁' }); if (a === '旁') await T.p.waitForTimeout(4500); await until(async () => !(await T.p.evaluate(async () => (await import('/src/main.js')).ai.mouth?.speaking)), '念完'); await T.p.waitForTimeout(500); const m = n; await told(); if (a === '旁') { L.push(n === m ? '（没有出声）' : '（出声了）'); } L.push('屏幕上：' + (await T.line()).split('\n').map(x => x.trim()).filter(x => x && !/（AI 生成）$/.test(x)).join(' ｜ ').replace(/AI 生成$/, '　〔AI 生成〕')); }
   return L.join('\n') + '\n';
 }, { words: false });
 out['talk.txt'] = talk;
