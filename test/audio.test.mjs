@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BrowserEars, SynthMouth, VadEars, sentencer } from '../src/ai/audio.js';
+import { BrowserEars, SynthMouth, VadEars, sentencer, voicesFor } from '../src/ai/audio.js';
 import { ProviderError } from '../src/ai/errors.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -55,27 +55,43 @@ test('VAD：一句话切成一段，带预录和尾音，语言透传', async ()
   assert.ok(Math.abs(pcm.length / 16 - 1480) <= 80, `时长 ${pcm.length / 16}ms ≈ 预录 240 + 1000 + 尾 240`);
   const from = pcm.findIndex(v => Math.abs(v) > 3000) / 16; assert.ok(from > 200 && from < 290, `预录 ${from}ms`);
 });
+test('VAD：最短的口令正好 0.24 秒也算话，再短一帧（0.2 秒）才当杂音', async () => {
+  for (const [ms, want] of [[160, 0], [200, 0], [240, 1], [280, 1], [400, 1]]) { const mic = fakeMic(), feed = feeder(mic); let calls = 0; const { ears } = vad(mic, async () => { calls++; return '展示'; }); feed(800, 0); feed(ms, .3); feed(1200, 0); await sleep(5); ears.stop(); assert.equal(calls, want, ms + ' 毫秒'); }
+});
 test('VAD：短促响声（笔尖敲屏）丢弃，不产生任何回调', async () => {
   const mic = fakeMic(), feed = feeder(mic); let calls = 0; const { got } = vad(mic, async () => { calls++; return 'x'; });
   feed(800, 0); for (let i = 0; i < 12; i++) { feed(80, 0.3); feed(240, 0); } feed(200, 0.3); feed(1200, 0); await sleep(20);
   assert.equal(calls, 0); assert.deepEqual(got, []);
 });
-test('VAD：句内停顿不断开；转写逐个进行且保持先后', async () => {
+test('VAD：安静得一点声音都没有（降噪以后常见）、有点底噪、风扇声里，说多久就听多久，说完半秒多就交出去；报的“说了多久、多久前说完”是真的', async () => {
+  // LOUD：一个字大约 200 毫秒，中间轻一下。lead：开口前静了多久
+  for (const lead of [600, 1200, 6000]) for (const [what, floor] of [['全零', 0], ['底噪', .001], ['风扇', .004]]) for (const [long, LOUD] of [320, 900, 2000, 4800, 9000].map(n => [n, [.12, .3, .34, .24, .05]]).concat([320, 900, 2000, 3000].map(n => [n, [.3, .3, .28, .3, .3]]))) {      // 后一组：说得很平，几乎没有起伏
+   
+    const mic = fakeMic(), feed = feeder(mic), noise = ms => { for (let i = 0; i < ms / 40; i++) feed(40, 0, { noise: floor * (1.2 + .8 * Math.random()) }); }; let at = 0, sent = 0, len = 0, info = null; const ears = new VadEars({ mic, transcribe: async w => { sent = at; len = (w.size - 44) / 32; return '好'; } });
+    ears.start({ onPartial() { }, onFinal: (t, more, o) => { info = o; }, onError() { } }); noise(lead); for (let i = 0; i < long / 40; i++) { feed(40, i === long / 40 - 1 ? .2 : LOUD[i % 5], { noise: floor }); at += 40; } for (let i = 0; i < 40 && !sent; i++) { noise(40); at += 40; await sleep(0); } await sleep(5); ears.stop();
+    assert.ok(sent >= long + 480 && sent <= long + 640, `${what}：说了 ${long}，第 ${sent} 毫秒才交`); assert.ok(len >= long, `${what}：说了 ${long}，只录到 ${len}`); assert.ok(Math.abs(info.ms - long) <= 80, `${what}：说了 ${long}，报成 ${info.ms}`); assert.ok(info.ago >= 520 && info.ago < 700, `${what}：说完到交出报成 ${info.ago}`);
+  }
+});
+test('VAD：句内停顿不断开；每句说完马上送，不等前一句；交出去还是先说的在前', async () => {
   const mic = fakeMic(), feed = feeder(mic), gate = []; let busy = 0, peak = 0;
   const { got } = vad(mic, () => new Promise(r => { peak = Math.max(peak, ++busy); gate.push(t => { busy--; r(t); }); }));
   feed(500, 0); feed(600, 0.2); feed(480, 0); feed(600, 0.2); feed(900, 0); feed(700, 0.2); feed(900, 0);
-  await until(() => gate.length === 1); await sleep(20); assert.equal(gate.length, 1); gate[0]('甲'); await until(() => gate.length === 2); gate[1]('乙');
-  await until(() => got.filter(g => g[0] === 'final').length === 2); assert.deepEqual(got.filter(g => g[0] === 'final').map(g => g[1]), ['甲', '乙']); assert.equal(peak, 1);
+  await until(() => gate.length === 2); gate[1]('乙'); await sleep(20); assert.deepEqual(got.filter(g => g[0] === 'final'), [], '后一句先听写好了，也等前一句'); gate[0]('甲');
+  await until(() => got.filter(g => g[0] === 'final').length === 2); assert.deepEqual(got.filter(g => g[0] === 'final').map(g => g[1]), ['甲', '乙']); assert.equal(peak, 2);
+});
+test('VAD：一句的听写卡住，十几秒后当没听成，后面的照样交出去；连着一直有响声、听不出话，就少送几次，但一段声音都不丢', async () => {
+  const mic = fakeMic(), feed = feeder(mic); let n = 0; const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms > 9000 ? 60 : ms, ...a); try { const got = [], ears = new VadEars({ mic, transcribe: () => (n++ ? Promise.resolve('乙') : new Promise(() => { })) }); ears.start({ onPartial() { }, onFinal: t => got.push(t), onMiss: e => got.push(e.code) }); feed(500, 0); feed(600, .2); feed(900, 0); feed(700, .2); feed(900, 0); await until(() => got.length === 2); assert.deepEqual(got, ['server', '乙']); ears.stop(); } finally { globalThis.setTimeout = real; }
+  const mic2 = fakeMic(), feed2 = feeder(mic2), secs = []; let words = ''; const ears = new VadEars({ mic: mic2, transcribe: async w => { secs.push((w.size - 44) / 32000); return words; } }); ears.start({ onPartial() { }, onFinal() { }, onError() { } }); feed2(500, 0); for (let i = 0; i < 12; i++) { feed2(600, .2); feed2(800, 0); await sleep(1); } assert.equal(secs.length, 3, '前三段照送，之后攒着'); feed2(8000, .2); feed2(800, 0); await sleep(5); assert.equal(secs.length, 4, '攒到十几秒就送'); assert.ok(secs[3] > 9 * .6, '攒着的都在里面：' + secs[3]); ears.stop();
 });
 test('VAD：持续噪声 4 秒内被当作底噪吸收，之后仍能听见说话', async () => {
   const mic = fakeMic(), feed = feeder(mic), sizes = []; vad(mic, async w => { sizes.push(w.size / 32000); return ''; });
   feed(2000, 0); feed(12000, 0, { noise: 0.05 }); await sleep(10); const before = sizes.length; assert.ok(before <= 1 && (sizes[0] || 0) < 6, `噪声段 ${sizes}`);
   feed(1000, 0.3, { noise: 0.05 }); feed(1000, 0, { noise: 0.05 }); await until(() => sizes.length === before + 1); assert.ok(sizes.at(-1) < 1.8);
 });
-test('VAD：超过 25 秒在安静处断开，不丢样本', async () => {
+test('VAD：超过 12 秒在安静处断开，不丢样本', async () => {
   const mic = fakeMic(), feed = feeder(mic), segs = []; vad(mic, async w => { segs.push(await readWav(w)); return ''; });
-  feed(400, 0); for (let i = 0; i < 30; i++) { feed(880, 0.2); feed(120, 0); } feed(1000, 0); await until(() => segs.length === 2);
-  assert.ok(segs[0].length / 16000 <= 25); const edge = segs[1].slice(0, 640); assert.ok(Math.max(...edge.map(Math.abs)) < 200, '断点落在停顿里');
+  feed(400, 0); for (let i = 0; i < 30; i++) { feed(880, 0.2); feed(120, 0); } feed(1000, 0); await until(() => segs.length >= 3);
+  assert.ok(segs.every(s => s.length / 16000 <= 12)); const edge = segs[1].slice(0, 640); assert.ok(Math.max(...edge.map(Math.abs)) < 200, '断点落在停顿里');
   const loud = segs.reduce((n, s) => n + s.filter(v => Math.abs(v) > 1000).length, 0) / 16000; assert.ok(loud > 30 * 0.88 * 0.9, `响声共 ${loud}s`);
 });
 test('VAD：24 kHz 麦克风重采样到 16 kHz，音高不变，会混叠的高频被滤掉', async () => {
@@ -137,10 +153,36 @@ test('朗读：逐句排队、状态、停止；朗读期间听写暂停，结�
   globalThis.speechSynthesis = { speak(u) { said.push(u.text); cur = u; }, cancel() { const u = cur; cur = null; u?.onerror?.({ error: 'canceled' }); } }; assert.ok(SynthMouth.supported);
   const { ears, got } = listen(), m = new SynthMouth(), st = []; m.onState(s => st.push(s));
   m.speak('第一句。'); m.speak('第二句。'); assert.deepEqual(said, ['第一句。']); assert.ok(m.speaking); assert.equal(cur.lang, 'zh-CN');
-  FakeRec.all[0].emit(['第一句', true]); assert.deepEqual(got, [], '不把自己的朗读当成用户说话'); await sleep(250); assert.equal(FakeRec.all[0].on, false);
-  cur.onend(); assert.deepEqual(said, ['第一句。', '第二句。']); cur.onend(); assert.deepEqual(st, ['speaking', 'idle']); assert.equal(m.speaking, false);
+  cur.onstart(); FakeRec.all[0].emit(['第一句', true]); assert.deepEqual(got, [], '不把自己的朗读当成用户说话'); await sleep(250); assert.equal(FakeRec.all[0].on, false);
+  const end = async () => { cur.onstart?.(); await sleep(170); cur.onend(); await sleep(0); }; await end(); assert.deepEqual(said, ['第一句。', '第二句。']); await end(); assert.deepEqual(st, ['speaking', 'idle']); assert.equal(m.speaking, false);
   await until(() => FakeRec.all.length === 2, 1500);
   m.speak('甲'); m.speak('乙'); m.stop(); assert.equal(m.speaking, false); m.speak('丙'); assert.equal(said.at(-1), '甲', '刚取消过，稍等再说'); await until(() => said.at(-1) === '丙', 1000); assert.ok(!said.includes('乙')); m.stop(); ears.stop();
+});
+
+/* ---------- 朗读的性质：不管系统朗读怎么坏，每句都有个说法，耳朵不会一直堵着 ---------- */
+const VOICE = { 国产: [['Tingting', 'zh-CN', true]], 混着: [['Google 普通话（中国大陆）', 'zh-CN', false], ['Eddy (中文（中国大陆）)', 'zh-CN', true], ['Tingting', 'zh-CN', true], ['Samantha', 'en-US', true]], 只有联网的: [['Google 普通话（中国大陆）', 'zh-CN', false], ['Samantha', 'en-US', true]], 还没到: [] }, voices = k => VOICE[k].map(([name, lang, localService]) => ({ name, lang, localService, default: false }));
+/** 假的系统朗读。how(u, 第几次) 说这一次怎么样：ok 正常；hang 什么都不发生；error 马上报错；blink 没念就说念完；stuck 开始了但收不了尾 */
+const fakeSynth = (how, list = []) => { const log = []; let cur = null; globalThis.SpeechSynthesisUtterance ||= class { constructor(t) { this.text = t; } }; globalThis.speechSynthesis = { getVoices: () => list, cancel() { cur = null; }, speak(u) { cur = u; const h = how(u, log.length), live = f => () => cur === u && f(); log.push([u.text, u.voice?.name, h]); if (h === 'ok') { setTimeout(live(() => u.onstart?.({})), 20); setTimeout(live(() => { cur = null; u.onend?.({}); }), 30 + 45 * u.text.length); } if (h === 'stuck') setTimeout(live(() => u.onstart?.({})), 20); if (h === 'blink') setTimeout(live(() => u.onend?.({})), 5); if (h === 'error') setTimeout(live(() => u.onerror?.({ error: 'synthesis-failed' })), 5); } }; return log; };
+const recite = async (lines, how, list, wait = 6000) => { const log = fakeSynth(how, list), m = new SynthMouth(), out = [], t0 = Date.now(); m.onSaid = r => out.push(r); for (const l of lines) m.speak(l); await until(() => !m.speaking, wait); return { log, out, took: Date.now() - t0, m }; };
+test('朗读的性质：正常、报错、假装念完、卡死、收不了尾，每句都报一个结果，然后把耳朵还回来', async () => {
+  for (const [how, ok, max] of [['ok', true, 900], ['error', false, 900], ['blink', false, 900], ['hang', false, 4700]]) for (const list of how === 'hang' ? ['混着'] : Object.keys(VOICE)) { const { out, took, m } = await recite(['你好呀。'], () => how, voices(list)); assert.deepEqual(out.map(r => r.ok), [ok], `${how}／${list}`); assert.ok(took < max, `${how}／${list} 堵了 ${took} 毫秒`); assert.equal(m.speaking, false); if (ok) assert.ok(out[0].ms > 100 && out[0].wait < 200, '记得多久开始、念了多久'); else assert.equal(out[0].ms, 0, '没出声就是 0，不能当念过'); }
+});
+test('朗读的性质：开始了却收不了尾，到点就收，算念过', async () => { const { out, took } = await recite(['好'], () => 'stuck', voices('国产'), 5000); assert.deepEqual([out[0].ok, took > 3000 && took < 4200], [true, true], took); });
+test('朗读：一个声音不出声，就换一个再念；记住坏的，下一句直接用好的', async () => {
+  const { log, out } = await recite(['第一句。', '第二句。'], u => (u.voice?.name === 'Tingting' ? 'error' : 'ok'), voices('混着')); assert.deepEqual(out.map(r => r.ok), [true, true]); assert.deepEqual(log.map(l => l[1]), ['Tingting', 'Eddy (中文（中国大陆）)', 'Eddy (中文（中国大陆）)']);
+  const b = await recite(['你好呀。'], (u, n) => (n ? 'ok' : 'error'), voices('国产')); assert.deepEqual([b.out[0].ok, b.log.length], [true, 2], '只有一个声音也再试一次');
+});
+test('朗读：系统那头直接抛错（声音不认、speak 本身就坏）也不会卡死：这句报没出声，下一句照念', async () => {
+  for (const [what, make] of [['speak 抛错', () => { const log = fakeSynth(() => 'ok', voices('国产')), S = globalThis.speechSynthesis, speak = S.speak; let n = 0; S.speak = u => { if (n++ < 2) throw new Error('坏了'); speak(u); }; return log; }], ['声音不认', () => { const log = fakeSynth(() => 'ok', voices('混着')), U = globalThis.SpeechSynthesisUtterance; globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } set voice(v) { throw new TypeError('不是声音'); } }; log.back = () => { globalThis.SpeechSynthesisUtterance = U; }; return log; }], ['造不出一句话', () => { const log = fakeSynth(() => 'ok', voices('国产')), U = globalThis.SpeechSynthesisUtterance; let n = 0; globalThis.SpeechSynthesisUtterance = class extends U { constructor(t) { if (n++ < 2) throw new Error('这个浏览器没有'); super(t); } }; log.back = () => { globalThis.SpeechSynthesisUtterance = U; }; return log; }]]) {
+    const log = make(), m = new SynthMouth(), out = []; m.onSaid = r => out.push(r.ok); m.speak('先看这里。'); m.speak('再看那里。'); await until(() => !m.speaking, 5000); log.back?.(); assert.equal(m.speaking, false, what); assert.deepEqual(out, what === '声音不认' ? [true, true] : [false, true], what); m.speak('还能念。'); await until(() => out.length === 3, 3000); m.stop(); }
+});
+test('朗读卡住、报错的时候，耳朵不堵：他这时说的话照样听见；真的出着声才不听，免得把自己的话当成他说的', async () => {
+  for (const [how, deaf] of [['hang', false], ['error', false], ['ok', true]]) { await sleep(320); fakeSynth(() => how, voices('国产')); const mic = fakeMic(), feed = feeder(mic); let calls = 0; const { ears } = vad(mic, async () => { calls++; return '好'; }), m = new SynthMouth(); feed(1000, 0); m.speak('这是导师正在说的一句比较长的话，要念好一会儿才念得完。'); await sleep(120); feed(800, .3); feed(800, 0); await sleep(20); assert.equal(calls, deaf ? 0 : 1, how); m.stop(); ears.stop(); }
+});
+test('朗读：叫停的那一句不报结果，后面的也不念', async () => { await sleep(300); const log = fakeSynth(() => 'hang', []), m = new SynthMouth(), out = []; m.onSaid = r => out.push(r); m.speak('甲。'); m.speak('乙。'); await sleep(30); m.stop(); await sleep(2300); assert.deepEqual([out, log.map(l => l[0]), m.speaking], [[], ['甲。'], false]); });
+test('挑声音：连不上 Google 也要能出声，所以先用本机的；全是本机的交给系统；怪声音排在后面', () => {
+  const N = k => voicesFor('zh-CN', voices(k)).map(v => v && v.name); assert.deepEqual(N('混着'), ['Tingting', 'Eddy (中文（中国大陆）)', 'Google 普通话（中国大陆）']); assert.deepEqual(N('国产'), [null]); assert.deepEqual(N('还没到'), [null]); assert.deepEqual(N('只有联网的'), ['Google 普通话（中国大陆）'], '只有联网的，总比不念好');
+  assert.deepEqual(voicesFor('zh-CN', [{ name: 'Meijia', lang: 'zh_TW', localService: true }, { name: 'G', lang: 'en-US', localService: false }]).map(v => v.name), ['Meijia'], '没有大陆口音的，用台湾的'); assert.deepEqual(voicesFor('zh-CN', [{ name: 'G', lang: 'en-US', localService: false }]), [null], '没有中文声音，不拿英文声音念中文');
 });
 
 /* ---------- 真实浏览器：采集与播放 ---------- */

@@ -269,7 +269,7 @@ test('模型叫错工具、什么都没回：不会没了下文', async () => {
   R = rig(); R.reply = { calls: [call('tell')] }; assert.equal(await run(R.ai.ask('直接告诉我过拟合是什么')), true); assert(R.cap()); assert(!R.calls[0].tools.some(t => /judge|hint|tell/.test(t.name)), '没有开着的问题，就不给这几个工具'); assert(!/judge|tell/.test(R.calls[0].task));
 });
 test('没有问题开着，模型却多叫了一次 judge：不当成断网，回答照样给', async () => { const R = rig(); R.reply = { text: '就是背题。', calls: [call('judge', { verdict: 'got', say: '对' })] }; assert.equal(await run(R.ai.ask('过拟合是什么意思')), true); assert.deepEqual(R.errors.map(e => e.hint), []); assert.equal(R.cap(), '就是背题。'); });
-test('边听边说时没听懂：有一问开着就安静，不说“没听明白”打断他', async () => { const R = await asked(1, { hear: true }), n = R.out.length; R.reply = { text: '' }; R.ears.onPartial('就是那个那个'); R.ears.onFinal('就是那个那个'); await go(6000); assert.equal(R.kinds('reply').length, 1); assert.equal(R.out.length, n); });
+test('边听边说时模型什么都没回：有一问开着，也马上念一句，问题不动', async () => { for (const reply of [{ text: '' }, { text: '无' }, judge('other'), judge('working')]) { const R = await asked(1, { hear: true }), n = R.spoken.length; R.reply = reply; R.ears.onPartial('我觉得就是那个'); R.ears.onFinal('我觉得就是那个', false, { ago: 500 }); await go(4000); assert.equal(R.kinds('reply').length, 1); assert.equal(R.spoken.length, n + 1, JSON.stringify(reply)); assert.equal(R.K.open, R.g); safe(R); clean(); } });
 
 /* ---------- 圈一块来问 ---------- */
 const held2 = R => { R.ai.act.run(gap(R)); R.ai.act.run(gap(R, NEW)); }, circle = (R, ...L) => run(R.ai.askAbout(new Set(L.map(w => R.words[w]?.id || w))));
@@ -432,11 +432,12 @@ test('第一眼没看成：说原因，等他再动笔停下来补看一次；�
   R = rig(); R.reply = { error: new ProviderError('server', 'x', '太忙') }; await R.open(); for (let i = 0; i < 8; i++) { await R.write(2, { y: 620 }); await go(20e3); } assert.equal(R.calls.length, 2); assert.equal(R.errors.length, 2); clean();
   R = rig(); R.reply = { error: new ProviderError('quota', 'x', '用完了') }; await R.open(); for (let i = 0; i < 4; i++) { await R.write(2, { y: 620 }); await go(20e3); } assert.equal(R.calls.length, 1, '用完了的不补看');
 });
-test('旁边一直有人聊天：回一次、教一次就不再接，看图也越隔越久；他说口令照样马上办，问成了就恢复', async () => {
+test('旁边一直有人聊天：前两次出声请他再说，第三次教他怎么叫，之后只在屏幕上说一声；看图越隔越久。他说口令、冲着导师说的话照样马上办', async () => {
   const R = rig(); R.reply = { text: '无' }; await R.open({ hear: true }); const n = R.calls.length, m = R.out.length, hear = t => { R.ears.onPartial(t); R.ears.onFinal(t); };
-  for (let i = 0; i < 100; i++) { hear('今天晚上吃什么呀' + i); await go(6000); } const c = R.calls.length - n; assert(c >= 8 && c <= 20, `十分钟看了 ${c} 次`); const said = R.out.slice(m).filter(o => o.ch === 'a').map(o => o.text); assert.equal(said.filter(t => /没看出要问的/.test(t)).length, 1); assert.equal(said.filter(t => /问我一个/.test(t)).length, 1); assert.equal(said.length, 2);
+  for (let i = 0; i < 100; i++) { hear('今天晚上吃什么呀' + i); await go(6000); } const c = R.calls.length - n; assert(c >= 8 && c <= 24, `十分钟看了 ${c} 次`); const said = R.out.slice(m).filter(o => o.ch === 'a').map(o => o.text); assert.deepEqual(said.map(t => /再说一/.test(t) ? '再说' : /先叫一声/.test(t) ? '教' : t), ['再说', '再说', '教'], said.join()); assert.ok(R.asides === c - 3 || R.asides === c - 2, '其余每次都在屏幕上说一声（最后一句可能还攒着）：' + [R.asides, c]);
   await go(60e3); R.reply = { calls: [gap(R)] }; const k = R.calls.length; hear('问我一个'); await until(() => R.K.open, 4000); assert.equal(R.calls.length, k + 1); R.ai.act.skip(R.K.open); await go(8000);
-  R.reply = { text: '就是背题。' }; await go(50e3); hear('过拟合是什么'); await until(() => /背题/.test(R.scr.a), 5000); const t0 = now(); hear('那欠拟合呢'); await until(() => R.calls.at(-1).at > t0, 5000); 
+  R.reply = { text: '就是背题。' }; await go(50e3); hear('过拟合是什么'); await until(() => /背题/.test(R.scr.a), 5000); const t0 = now(); hear('那欠拟合呢'); await until(() => R.calls.at(-1).at > t0, 5000);
+  R.reply = { text: '无' }; for (let i = 0; i < 10; i++) { hear('快递到楼下了' + i); await go(6000); } R.reply = { text: '我在，听得到。' }; for (const t of ['你好，能听到我说话吗', '导师，我不懂', '怎么没有声音啊', '我想学牛顿第一定律']) { const at = now(); hear(t); await until(() => R.calls.at(-1).at > at, 4000, t); await go(3000); }
 });
 test('自己的 key：旁边有人聊天也照旧每句都接', async () => { const R = rig(); R.h.auto = true; R.reply = { text: '无' }; await R.open({ hear: true }); const n = R.kinds('reply').length; for (let i = 0; i < 10; i++) { R.ears.onPartial('今天吃什么'); R.ears.onFinal('今天吃什么' + i); await go(6000); } assert.equal(R.kinds('reply').length - n, 10); });
 test('有的地方这次没看：不说整张图都看过了', async () => { const R = rig(); R.reply = { text: '无' }; const brain = R.brain; R.h.makeBrain = async () => ({ ...brain, shots: 1 }); for (let i = 0; i < 6; i++) R.put('深处' + i, 590 + i, 410 + i, 1 / 4096); await R.open(); const m = R.calls[0].messages[0].parts.at(-1).text; assert.match(m, /视图这次没有附图/); assert.match(R.scr.a, /先看了眼前这一块/); });

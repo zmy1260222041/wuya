@@ -15,6 +15,8 @@ const page = async (name, { app, w = 1180, h = 820, screen = [w, h], cfg = {} },
 };
 const backup = async p => { await p.click('#bBoards'); await p.click('#boards .more'); await p.click('text=备份到文件'); await p.waitForTimeout(250); };
 await jobs([
+  () => page('换画板', { app: true }, async ({ p, it, toast }) => { await it('示例图的提示只跟着示例图：换到新画板就收起来，过一会儿也不回来', async () => { assert.match(await toast(), /示例图/); await p.click('#bBoards'); await p.click('#bNew'); await p.waitForFunction(() => document.getElementById('toast').hidden); await p.evaluate(() => { const s = document.getElementById('bSet'); s.click(); }); await p.waitForTimeout(300); assert.equal(await toast(), ''); }); }),
+  () => page('换画板（标签页）', {}, async ({ p, it, toast }) => { await it('先建了自己的画板，再点“先在这里试试”：不说示例图的事', async () => { assert.match(await toast(), /先装再画/); await p.click('#bBoards'); await p.click('#bNew'); await p.waitForFunction(() => !/示例/.test(document.getElementById('boardName').textContent)); await p.waitForTimeout(400); if (await p.locator('text=先在这里试试').count()) await p.click('text=先在这里试试'); await p.waitForTimeout(400); assert.doesNotMatch(await toast(), /示例图/); }); }),
   () => page('标签页', { app: false }, async ({ p, it, go, toast }) => {
     await it('第一次打开：先教怎么装，再看示例', async () => { assert.match(await toast(), /先装再画.*添加到主屏幕/s); await p.screenshot({ path: shot('home-tab') }); await p.click('text=先在这里试试'); assert.match(await toast(), /示例图/); });
     await it('设置里写着怎么装、画板不会带过去', async () => { await p.click('#bSet'); assert.match(await p.innerText('#dSet'), /装成 App[\s\S]*添加到主屏幕[\s\S]*备份/); await p.click('#dSet [data-close]'); });
