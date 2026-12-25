@@ -28,7 +28,7 @@ let made = [];
 /** 一块画着三个词的画板 + 接好假模型的导师。R.reply：一次请求返回什么（函数或对象：text 正文、calls 工具、early 先到的工具、error 出错），R.ms：多久才回；mouthMs：念一句要多久；ends：耳朵自己会断句（中转听写、设备上听写都是），不会的是浏览器自带的听写 */
 export function rig({ words = [['监督学习', 330, 300], ['神经网络', 660, 300], ['过拟合', 660, 500]], mouthMs = 0, mouth = true, ends = false } = {}) {
   const board = new Board(), cam = new Camera({ w: 1180, h: 820, x: 590, y: 410 }), layer = new Layer(board, cam, { touch() { }, dpr: 1 }), perc = new Perceiver(board, cam);
-  const R = { board, cam, layer, perc, calls: [], out: [], scr: { q: '', a: '', u: '' }, spoken: [], caps: [], errors: [], asked: [], states: [], flown: [], asides: 0, rushes: 0, mutes: 0, turns: [], pen: false, away: false, on: false, reply: {}, ms: 5, words: {} };
+  const R = { board, cam, layer, perc, calls: [], out: [], scr: { q: '', a: '', u: '' }, spoken: [], caps: [], errors: [], asked: [], states: [], flown: [], rushes: 0, mutes: 0, turns: [], pen: false, away: false, on: false, reply: {}, ms: 5, words: {} };
   /** 他看得到、听得到的每一样都记在 out 里：q 问题 a 跟在后面的一句 tts 朗读 err 出错 say/ctx/tool 给语音助手的话 look 给语音助手的画面 */
   const emit = R.emit = (ch, text = '') => { const o = { at: T, ch, text }; R.out.push(o); R.onOut?.(o); };
   const put = (text, x, y, s = 1) => { const o = makeText({ x, xl: 0, y, yl: 0 }, s, text, { fs: 26 }); board.do({ add: [o] }); R.words[text] = o; return o; }, ink = (x, y, s = 1) => { const o = makeInk({ x, xl: 0, y, yl: 0 }, s, Float32Array.from([0, 0, 2, 20, 6, 2, 40, 0, 2]), 'ink'); board.do({ add: [o] }); return o; };
@@ -44,7 +44,7 @@ export function rig({ words = [['监督学习', 330, 300], ['神经网络', 660,
   const h = { board, cam, layer, perc, fly: t => R.flown.push(t), saved() { }, penDown: () => R.pen, away: () => R.away, sentencer, auto: false, pace: 'normal', lang: 'zh-CN', makeBrain: async () => brain, makeLive: async () => null, makeEars: async () => ears, makeMouth: async () => (mouth ? M : null), turned: (how, ms) => R.turns.push([how, ms]) };
   // 屏幕上那一行字：q 正在问的（一直留着）、a 跟在后面的一句、u 他说的话。换问题时后两样一起收起，和 line.js 一样
   const ai = new Assistant(h, {
-    aside: () => { R.asides++; emit('aside', '（像是旁边的人在说话）'); }, mute: () => { R.mutes++; }, rush: () => { R.rushes++; emit('aside', '（说得太密）'); },
+    mute: () => { R.mutes++; }, rush: () => { R.rushes++; emit('aside', '（说得太密）'); },
     state: s => R.states.push(s), error: e => { R.errors.push(e); emit('err', e.hint); },
     ask: (g, text, pre) => { if (g) R.asked.push(g.id); R.scr = { q: g ? [pre, text].filter(Boolean).join('\n') : '', a: '', u: '' }; if (g) emit('q', R.scr.q); },
     add: text => { R.scr.a = text; if (text) { R.scr.u = ''; emit('a', text); } },
