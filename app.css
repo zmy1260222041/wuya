@@ -65,7 +65,12 @@ button:active{background:var(--press)}
 .bar button{min-height:48px;padding:0 15px;border-radius:11px;white-space:nowrap}
 .solid:active{opacity:.75}
 .red{color:var(--red);font-weight:600}
-#selbar{z-index:3;width:max-content;max-width:calc(100vw - 24px);flex-wrap:wrap}
+/* 套选以后的小工具：固定在屏幕下方，缩放尺上面，只有图标 */
+#selbar{z-index:4;left:50%;transform:translateX(-50%);bottom:calc(66px + var(--sb));width:max-content}
+#selbar button{width:52px;padding:0;display:grid;place-items:center}#selbar button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+body:has(#selbar:not([hidden])) #toast{bottom:calc(132px + var(--sb))}
+body:has(#zoomMenu:not([hidden])) #selbar{visibility:hidden}
+#typing{position:fixed;left:0;top:0;z-index:4;transform-origin:0 0;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;background:none;font-family:var(--kai);line-height:1.42;caret-color:var(--cue);white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;-webkit-user-select:text;user-select:text}
 #lost{top:calc(66px + var(--st));left:50%;transform:translateX(-50%);width:max-content;padding:0 18px;min-height:48px}
 
 #ruler{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sb));touch-action:none;cursor:ew-resize}

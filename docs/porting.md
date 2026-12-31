@@ -6,7 +6,7 @@
 |---|---|---|
 | 纯逻辑 | `src/dd.js` `camera.js` `board.js` `ai/tutor.js` `ai/watch.js` `ai/prompt.js`，以及 `ink.js` 里的几何 | 只有 JavaScript 本身 |
 | 画布与感知 | `render.js` `text.js` `tools.js` `input.js` `ai/perceive.js` `ai/layer.js` | Canvas 2D、指针事件 |
-| 界面与平台 | `main.js` `line.js` `wheel.js` `settings.js` `ruler.js`、`platform/*` | DOM；存储、麦克风、网络、下载都在 `platform/` 里 |
+| 界面与平台 | `main.js` `line.js` `typing.js` `wheel.js` `settings.js` `ruler.js`、`platform/*` | DOM；存储、麦克风、网络、下载都在 `platform/` 里 |
 
 `src/platform/web.js` 和 `src/platform/claude.js` 是同一个形状的两份实现，换平台只需再写一份：
 `name, canAuto, usesKeys, ready(), openStore(), saveFile(name, blob), makeBrain(), makeLive(hooks), makeEars(brain), makeMouth(), unlock()`；`usesKeys` 为真时还要 `KINDS`、`makeBrainFor`，`where` 说明是不是从主屏幕打开的，`free` 说明现在用的是不是免费试用。

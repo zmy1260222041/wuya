@@ -27,9 +27,12 @@ export function wrap(text, fs, maxW) {
   }
   return lines;
 }
+/** br：他打字时每一行断在第几个字。照着断，打完和正在打的时候一个样 */
+const cut = (text, br) => [0, ...br].flatMap((a, i) => text.slice(a, br[i]).split('\n')).map(l => l.trimEnd());
 export function layout(o) {
-  if (o._k !== o.text + '|' + o.w + '|' + o.fs) {
-    o._lines = wrap(o.text, o.fs, o.w); o._k = o.text + '|' + o.w + '|' + o.fs;
+  const key = o.text + '|' + o.w + '|' + o.fs + '|' + (o.br || '');
+  if (o._k !== key) {
+    o._lines = o.br ? cut(o.text, o.br) : wrap(o.text, o.fs, o.w); o._k = key;
     const w = Math.max(...o._lines.map(l => measure(l, o.fs)), o.fs);
     o.bb = [-o.fs * 0.2, -o.fs * 0.1, w + o.fs * 0.2, o._lines.length * o.fs * LH + o.fs * 0.1];
   }

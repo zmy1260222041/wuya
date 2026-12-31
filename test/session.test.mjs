@@ -125,6 +125,10 @@ test('语音助手换个说法念征询：屏幕上那句留着，不写第二�
   const R = await asked(1, { live: true }); await offered(R); const n = R.out.length; R.live.h.onText('要不要我现在讲给你听，或者先把它放一放？', { done: true }); assert.equal(R.out.length, n); assert(offering(R));
   R.live.h.onUser('催化剂是什么', { done: true }); R.live.h.onText('催化剂能让反应变快。', { done: true }); assert.equal(R.scr.a, '催化剂能让反应变快。');
 });
+test('打一段字和写一笔一样，算他在答，停下来就去看；复制来的不算，哪怕只有一笔', async () => {
+  const R = await asked(1, { auto: true }), o = R.ink(480, 400); R.reply = judge('working'); await until(() => reads(R), 10e3); const n = reads(R); R.board.do({ add: [{ ...o, id: 'cp', x: 520 }] }, { how: 'copy' }); await go(9000); assert.equal(reads(R), n, '复制一笔');
+  R.board.do({ add: [{ ...o, id: 'ty', k: 'text', text: '用误差来调', fs: 24, w: 200, bb: [0, 0, 120, 34], x: 520 }] }, { how: 'type' }); await until(() => reads(R) > n, 12e3, '打了字就读'); await go(9000); const m = reads(R); R.board.do({ upd: [{ id: 'ty', a: { text: '用误差来调' }, b: { text: '用误差来调权重' } }] }, { how: 'type' }); await until(() => reads(R) > m, 12e3, '接着改也读'); safe(R);
+});
 test('粘贴、橡皮擦开、移动、撤销、重做：都不算写了东西，不读图也不会被当口令', async () => {
   const R = await asked(1, { auto: true }), B = R.board, o = R.ink(480, 400); R.reply = judge('working'); await until(() => reads(R), 10e3); const n = R.calls.length, c = (id, x) => ({ ...o, id, x }), half = [c('h1', 520), c('h2', 560)];
   const DO = { 粘贴一片: () => B.do({ add: [c('p1', 520), c('p2', 560)] }), 撤销粘贴: () => B.undo(), 重做粘贴: () => B.redo(), 橡皮擦开: () => B.do({ del: [B.map.get('p1')], add: half }), 擦掉一笔: () => B.do({ del: [B.map.get('h1')] }), 撤销擦掉的那一笔: () => B.undo(), 移动: () => B.do({ upd: [{ id: 'h1', a: { y: 400 }, b: { y: 420 } }] }), 撤销移动: () => B.undo() };

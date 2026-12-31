@@ -27,6 +27,9 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.6"/><path d="M15.5 8.5V6.6A2.6 2.6 0 0 0 12.9 4H6.6A2.6 2.6 0 0 0 4 6.6v6.3a2.6 2.6 0 0 0 2.6 2.6h1.9"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 7.5V5h14v2.5M12 5v14M9 19h6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M10.3 11v5M13.7 11v5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 </svg>
 
@@ -43,7 +46,8 @@
 
 <div id="empty" hidden><p>从中间写下一个主题，向外画</p><small>想不下去时，点角上的对话按钮</small></div>
 
-<div id="selbar" class="bar" hidden><button id="sDup">复制</button><button id="sDel">删除</button></div>
+<textarea id="typing" maxlength="5000" aria-label="打在画布上的字" autocapitalize="off" spellcheck="false" hidden></textarea>
+<div id="selbar" class="bar" role="toolbar" aria-label="选中以后能做的" hidden><button id="sDup" title="复制" aria-label="复制"><svg><use href="#i-copy"/></svg></button><button id="sType" title="打字" aria-label="打字"><svg><use href="#i-type"/></svg></button><button id="sDel" title="删除" aria-label="删除"><svg><use href="#i-trash"/></svg></button></div>
 <button id="lost" class="bar" hidden>内容不在屏幕上，点这里回去</button>
 
 <div id="ruler"><canvas id="rulerC" width="260" height="46" role="slider" tabindex="0" aria-label="缩放"></canvas></div>

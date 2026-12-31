@@ -48,8 +48,8 @@ export class Assistant {
       const S = new Set(), now = performance.now(); for (const o of op.add) S.add(o.id); for (const u of op.upd) S.add(u.id); for (const o of op.del) S.add(o.id);
       if (!this.inked.size) this.inkedAt = now; if (now - this.lastInk > PACE.ignored) this.inkFrom = 0;      // 中间停了很久是在想，不算一直在画别的
       this.tutor.touch(S); for (const id of S) { this.changed.add(id); this.inked.add(id); } this.lastInk = now; this.dirty = true;
-      if (op.del.length || op.upd.length) this.cut = true; const pen = type === 'do' && op.add.length === 1 && !op.del.length && !op.upd.length && op.add[0].k === 'ink';      // 只有新写的一笔才算“写了东西”：撤销、移动、橡皮留下的半截都不是
-      const was = watch.offered; if (pen) { watch.ink(op.add[0].id); h.layer.clear(m => m.kind === 'point'); if (this.late) this.late.ids.add(op.add[0].id); } else watch.edit(); if (was && !watch.offered) ui.add('');
+      const typed = type === 'do' && op.how === 'type' && !op.del.length; if ((op.del.length || op.upd.length) && !typed) this.cut = true; const pen = typed || type === 'do' && op.how !== 'copy' && op.add.length === 1 && !op.del.length && !op.upd.length && op.add[0].k === 'ink', id = (op.add[0] || op.upd[0])?.id;      // 只有新写的一笔、打的或改的一段字才算“写了东西”：撤销、移动、复制、橡皮留下的半截都不是
+      const was = watch.offered; if (pen) { watch.ink(id); h.layer.clear(m => m.kind === 'point'); if (this.late) this.late.ids.add(id); } else watch.edit(); if (was && !watch.offered) ui.add('');
     });
     this.timer = setInterval(() => this.tick(), 500);
   }

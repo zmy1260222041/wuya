@@ -19,6 +19,7 @@ import { landing } from './ai/actions.js';
 import { WAIT } from './ai/watch.js';
 import { hold, sentencer } from './ai/audio.js';
 import { openSettings, whom } from './settings.js';
+import { Typing } from './typing.js';
 import { Wheel } from './wheel.js';
 
 const $ = id => document.getElementById(id), root = document.documentElement; root.style.setProperty('--palette', Object.keys(INKS).filter(k => k !== 'cue').flatMap((k, i, A) => { const c = `light-dark(${INKS[k].join()})`; return [`${c} ${i * 360 / A.length}deg`, `${c} ${(i + 1) * 360 / A.length}deg`]; }).join());
@@ -46,14 +47,14 @@ function toast(text, act, fn, ms = 6000) {
 const untip = () => { if (sticky?.text !== DEMO.tip) return; sticky = null; const t = $('toast'); if (t.firstElementChild.textContent === DEMO.tip) { t.hidden = true; line?.seat(); } };
 
 /* ---------- 相机 ---------- */
-let flying = 0, restT = 0, dest = null, destId = 0; const trail = [];
+let onLand = null, flying = 0, restT = 0, dest = null, destId = 0; const trail = [];
 /** 画面要停在哪：正在飞就是终点，不然就是眼前 */
 const bound = () => (dest && destId === flying ? dest : cam);
 function moved() { ai.looked(); log.add('view', Math.round(cam.z * 100)); clearTimeout(restT); restT = setTimeout(() => rnd.touch(), 230); flying++; rnd.lastMove = performance.now(); rnd.touch(); placeBars(); saveMeta(1200); }
 function fly(to, remember = true) {
   if (remember) { trail.push(cam.clone()); if (trail.length > 20) trail.shift(); }
   input.stopInertia(); const id = destId = ++flying, f = flight(cam.clone(), to), t0 = performance.now(), ms = layer.still ? 1 : f.ms; dest = to;
-  const step = () => { if (id !== flying) return; const t = Math.min(1, (performance.now() - t0) / ms), e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2; cam.set(f.at(t >= 1 ? 1 : e)); rnd.lastMove = performance.now(); rnd.touch(); placeBars(); if (t < 1) requestAnimationFrame(step); else { dest = null; restT = setTimeout(() => rnd.touch(), 230); saveMeta(600); } };
+  const step = () => { if (id !== flying) return; const t = Math.min(1, (performance.now() - t0) / ms), e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2; cam.set(f.at(t >= 1 ? 1 : e)); rnd.lastMove = performance.now(); rnd.touch(); placeBars(); if (t < 1) requestAnimationFrame(step); else { dest = null; if (onLand?.id === id && cfg.tool === 'lasso' && onLand.L.every(o => board.map.has(o.id))) tools.select(onLand.L); onLand = null; restT = setTimeout(() => rnd.touch(), 230); saveMeta(600); } };
   requestAnimationFrame(step);
 }
 /** 飞到节点或视图：以它的自然书写比例显示 */
@@ -80,38 +81,37 @@ function undo() { if (tools.cur) return; if (board.undo()) log.add('undo', 1); t
 function redo() { if (tools.cur) return; if (board.redo()) log.add('redo', 1); }
 
 /* ---------- 工具条 ---------- */
-const wheel = new Wheel($('wheel'), { cfg, pick: t => { if (t !== cfg.tool) log.add('tool', 0, t); tools.set('tool', t); saveC(); }, undo: () => undo(), redo: () => redo(), changed: moved => { if (!moved && cfg.tool === 'pen') log.add('style', 1); saveC(); line?.mind(); }, opened: () => closePops('fan') });
+const wheel = new Wheel($('wheel'), { cfg, pick: t => { if (t !== cfg.tool) log.add('tool', 0, t); tools.set('tool', t); saveC(); }, undo: () => undo(), redo: () => redo(), changed: moved => { if (!moved && cfg.tool === 'pen') log.add('style', 1); saveC(); if (moved) placeBars(); line?.mind(); }, opened: () => closePops('fan') });
 function syncDock() { root.classList.toggle('lefty', cfg.lefty); $('bUndo').disabled = !board.undoS.length; $('bRedo').disabled = !board.redoS.length; $('empty').hidden = !ready || !!board.objs.length; wheel.sync(); }
 function closePops(but) { $('zoomMenu').hidden = true; if (but !== 'fan') wheel.close(); }
 function pickTool(t) { if (cfg.tool !== t) wheel.choose(t, cfg.slot); saveC(); syncDock(); }
 
 /* ---------- 选区条 ---------- */
 const uiBox = i => $(i).hidden ? null : (i === 'wheel' ? $(i).firstElementChild : $(i)).getBoundingClientRect(), rect = r => r && [r.left, r.top, r.right, r.bottom], uiBoxes = (...ids) => ids.map(i => (i === 'line' ? line.box() : rect(uiBox(i)))).filter(Boolean);
-/** 挑一个不挡东西的位置：优先贴着 box（圈中的那一块）的下、上、右、左，都不行就在附近逐格找。压到刚写的字最糟 */
-function putBar(el, box, gap) {
-  const w = el.offsetWidth, h = el.offsetHeight, cx = (box[0] + box[2]) / 2 - w / 2, cy = (box[1] + box[3]) / 2 - h / 2, low = box[3] + gap, UI = uiBoxes('top', 'wheel', 'ruler', 'ai', 'toast', 'line');
-  const ink = board.objs.slice(-400).map((o, i, A) => [...screenBox(o, cam), i > A.length - 12 ? 60 : 12]).filter(b => b[2] > 0 && b[0] < cam.w && b[3] > 0 && b[1] < cam.h && b[2] - b[0] < cam.w), hit = (l, t, b, m) => l < b[2] + m && l + w > b[0] - m && t < b[3] + m && t + h > b[1] - m;
-  const spots = [[cx, low], [cx, box[1] - gap - h], [box[2] + gap, cy], [box[0] - gap - w, cy]]; for (let y = -20; y <= 20; y++) for (const x of [0, -.6, .6, -1.2, 1.2]) spots.push([cx + x * w, low + y * 24]);
-  let best = null; for (const [i, [l, t]] of spots.entries()) {
-    const L = Math.max(12, Math.min(cam.w - w - 12, l)), T = Math.max(12, Math.min(cam.h - h - 12, t)); let c = Math.min(i, 5) + (Math.abs(L - cx) + Math.abs(T - low)) / 60 - (el._at === i ? 9 : 0); if (best && c >= best[0]) continue; if (hit(L, T, box, 0)) c += 120;
-    for (const r of UI) if (hit(L, T, r, 4)) c += 50; for (const b of ink) if (hit(L, T, b, 4)) c += b[4]; if (!best || c < best[0]) best = [c, L, T, i];
-  }
-  el._at = best[3]; el.style.left = best[1] + 'px'; el.style.top = best[2] + 'px';
-}
+/** 在屏幕下方正中；工具环刚好停在那儿，就挪到它旁边 */
+const ARM = '圈住要复制的内容，它会放到这块空白里', tellArm = () => { if (tools.copying && !line.tip(ARM, { ms: 0 })) setTimeout(tellArm, 500); };      // 正说着“内容会发给谁”，等它说完再说
+let room = false, arming = false;      // room：下方给小工具留着地方。arming：正说着“圈住要复制的内容”
 function placeBars() {
-  const g = tools.selGeo(), s = $('selbar'); s.hidden = !g || !!tools.cur;
-  if (g && !s.hidden) { const X = g.corners.map(c => c[0]), Y = g.corners.map(c => c[1]); putBar(s, [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], 14); }
+  typing.place(); const s = $('selbar'), L = tools.selObjs(), blank = !!tools.area, some = !!L.length || blank; s.hidden = !some || !!tools.cur || !!typing.on; if (arming && !tools.copying) { arming = false; if (line.tipEl.textContent === ARM) { line.tip(''); if (line.empty) rest(); } } if (some !== room) { room = some; line?.seat(); } if (s.hidden) return;
+  $('sDel').hidden = blank; $('sType').hidden = !blank && !(L.length === 1 && L[0].k === 'text'); $('sDup').setAttribute('aria-pressed', tools.copying); if (!blank) $('sDup').removeAttribute('aria-pressed');
+  s.style.left = s.style.bottom = ''; const w = rect(uiBox('wheel')), b = rect(s.getBoundingClientRect()); if (!w || b[0] >= w[2] + 8 || b[2] <= w[0] - 8 || b[1] >= w[3] + 8 || b[3] <= w[1] - 8) return;
+  const h = s.offsetWidth / 2, R = w[2] + 12 + h, l = w[0] - 12 - h; if (R + h < cam.w - 12) s.style.left = R + 'px'; else if (l - h > 12) s.style.left = l + 'px'; else { s.style.bottom = innerHeight - w[1] + 12 + 'px'; line?.mind(); }
 }
-tools.onSelect = (s, busy) => { $('selbar').hidden = !s || busy; if (s && !busy) { placeBars(); if (on && !ai.tutor.open) hint('sel', '在圈里点一下，我就看这一块', 2); } };
-const dup = () => { log.add('copy', 1); tools.duplicate(); }, cut = () => { log.add('remove', 1); tools.remove(); }; $('sDup').onclick = dup; $('sDel').onclick = cut;
+const typing = new Typing($('typing'), { doc: board, cam, rnd, color: () => cfg.color, moved: () => moved(), kb: () => line.kb, top: () => $('top').getBoundingClientRect().bottom, low: () => innerHeight - $('ruler').getBoundingClientRect().top, board: () => meta?.id,
+  seen: () => { line.mind(); const b = line.box(), t = typing.on && rect(uiBox('typing')); line.dodge(!!b && !!t && b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]); }, done: (o, fresh, told) => { line.dodge(false); if (o) log.add('text'); if (o && fresh) freshly(o); tools.clearSel(); if (told && o) { if (cfg.tool !== 'lasso') pickTool('lasso'); tools.select([o]); } else placeBars(); } });
+tools.onSelect = (s, busy) => { placeBars(); if (s && !busy && on && !ai.tutor.open) hint('sel', '在圈里点一下，我就看这一块', 2); };
+/** 复制好了：放的地方不在眼前，就飞过去看一眼。选中它，好接着挪 */
+tools.onCopied = (a, L) => { log.add('copy', 1); const x = cam.sx(a.x, a.xl), y = cam.sy(a.y, a.yl), k = cam.z / a.z; if (x > 40 && x < cam.w - 40 && y > 40 && y < cam.h - 40 && k > .4 && k < 2.5) return tools.select(L); fly(new Camera({ x: a.x, xl: a.xl, y: a.y, yl: a.yl, z: a.z, w: cam.w, h: cam.h })); onLand = { id: flying, L }; };
+const dup = () => { if (!tools.area) { log.add('copy', 1); return tools.duplicate(); } tools.armCopy(); if (tools.copying) { arming = true; tellArm(); } }, cut = () => { log.add('remove', 1); tools.remove(); }; $('sDup').onclick = dup; $('sDel').onclick = cut;
+$('sType').onclick = () => { const a = tools.area, [o] = tools.selObjs(); if (a) { const x = cam.sx(a.x, a.xl), y = cam.sy(a.y, a.yl), k = cam.z / a.z; if (x < 0 || x > cam.w || y < 0 || y > cam.h || k < .3 || k > 4) { trail.push(cam.clone()); input.stopInertia(); cam.set(a); moved(); } typing.into(a); } else if (o) typing.edit(o); placeBars(); };
 /** 圈住一块，在圈里点一下：指给它看，问的就是这里 */
 tools.onPoke = () => { if (!on || ai.st === 'thinking') return; log.add('poke'); plat.unlock(); ai.askAbout(new Set(tools.selObjs().map(o => o.id))); };
 
 /* ---------- 那一行字 ---------- */
-const fresh = new Set(); let lastPen = -1e9, dodgeT = 0, used = false;      // fresh：这次打开后新写的笔画
+const freshly = o => fresh.add(o.id), fresh = new Set(); let lastPen = -1e9, dodgeT = 0, used = false;      // fresh：这次打开后新写的笔画
 line = new Line($('line'), {
   say: async t => { if (!on) { line.tip('对话关着。先点角上的按钮打开，再按回车发送', { ms: 8000 }); return false; } log.add('type'); uttered = { t: t.trim(), at: performance.now() }; plat.unlock(); return (await ai.ask(t)) || (on ? false : null); }, idle: () => rest(), tap: () => pointAgain(), pen: e => input.down(e),
-  avoid: () => { const w = rect(uiBox('wheel')), t = $('toast'); return { wheel: w, hard: [w, ...uiBoxes('orb', ...(bound() === cam ? ['lost'] : []))].filter(Boolean), top: $('top').getBoundingClientRect().bottom, toast: t.hidden || t.parentNode !== document.body ? 0 : t.offsetHeight + 8 }; },
+  avoid: () => { const w = rect(uiBox('wheel')), t = $('toast'); return { wheel: w, hard: [w, ...uiBoxes('orb', 'selbar', 'typing', ...(bound() === cam ? ['lost'] : []))].filter(Boolean), top: $('top').getBoundingClientRect().bottom, toast: (t.hidden || t.parentNode !== document.body ? 0 : t.offsetHeight + 8) + (room ? 66 + (parseFloat(getComputedStyle(root).getPropertyValue('--sb')) || 0) : 0) }; },
   nodes: () => { const g = on && ai.tutor.open, c = bound(); return g ? ai.act.where(g).map(n => { const x = c.sx(n.x, n.xl), y = c.sy(n.y, n.yl), w = n.hw * c.z, h = n.hh * c.z; return [x - w, y - h, x + w, y + h]; }) : []; },
   ink: () => board.objs.slice(-300).map((o, i, A) => [screenBox(o, bound()), fresh.has(o.id) && i > A.length - 40]),
 });
@@ -159,7 +159,7 @@ addEventListener('pointerdown', e => { mouse = e.pointerType === 'mouse'; tapped
 const letGo = () => { const b = document.activeElement; if (tapped && b?.tagName === 'BUTTON' && !b.closest('dialog')) b.blur(); };
 addEventListener('click', letGo); for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', () => setTimeout(letGo));
 const ai = new Assistant({
-  board, cam, layer, perc, fly: flyTo, saved: () => saveMeta(500), penDown: () => !!tools.cur, typing: () => line.typing && document.activeElement === line.input, away: () => !!document.querySelector('dialog[open]') || wheel.open, picked: () => [...(tools.sel?.ids || [])], beside: ids => ids.some(i => { const o = board.map.get(i), r = o && screenBox(o, cam); return r && line.near((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 80); }), sentencer, auto: false, lang: cfg.lang,
+  board, cam, layer, perc, fly: flyTo, saved: () => saveMeta(500), penDown: () => !!tools.cur, typing: () => !!typing.on || line.typing && document.activeElement === line.input, away: () => !!document.querySelector('dialog[open]') || wheel.open, picked: () => [...(tools.sel?.ids || [])], beside: ids => ids.some(i => { const o = board.map.get(i), r = o && screenBox(o, cam); return r && line.near((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 80); }), sentencer, auto: false, lang: cfg.lang,
   makeBrain: async () => log.watch(await plat.makeBrain(), () => (ai.job?.far ? 'look' : ai.job?.type)), makeLive: k => plat.makeLive(k), makeEars: b => plat.makeEars(b), makeMouth: () => plat.makeMouth(),
   heard: (x, ms = 0, ago = 0) => { if (!/none|miss/.test(x)) uttered.at = -1e9; log.add('heard', Math.round(ms), x === 'net' && cfg.brain !== 'free' ? 'own' : x, Math.round(ago)); }, turned: (x, ms) => log.add('turn', 0, x, Math.round(ms)), voiced: r => { const x = r.ok ? 'ok' : 'none'; if (x !== sounded) log.add('voice', 0, sounded = x, Math.round(r.wait), Math.max(0, Date.now() - log.t0 - Math.round(r.ms + r.wait))); },      // 每句话听到没有、答了没有、出声没有：只有几个字眼和用时。出声没有，每次打开只记头一句，变了才再记：不记念了多久、念了几句，也不记是几点念完的，不然能推出他答得对不对
 }, {
@@ -230,7 +230,7 @@ function makeRoom() {
   c.zoomAt((Math.min(...N.map(n => n[0])) + Math.max(...N.map(n => n[2]))) / 2, m, k); c.pan(0, (y0 + y1) / 2 - m); fly(c);      // 两处隔得远，挪也放不下，就稍微缩小一点
 }
 // 软键盘弹出时，把下面这一叠抬到键盘上面
-const vv = window.visualViewport; vv?.addEventListener('resize', () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop); line.kb = k > 120 ? k : 0; root.style.setProperty('--kb', line.kb + 'px'); line.seat(); });
+const vv = window.visualViewport; vv?.addEventListener('resize', () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop); line.kb = k > 120 ? k : 0; root.style.setProperty('--kb', line.kb + 'px'); line.seat(); typing.lift(); });
 const tally = L => { const n = f => L.filter(f).length, done = n(g => g.state === 'closed'), left = n(g => g.state === 'open' || g.state === 'parked'); return { done, left, text: [done && `弄清了 ${done} 处`, left && `还有 ${left} 处没想完`].filter(Boolean).join('，') }; };
 const asked = g => g.state === 'open' || g.state === 'parked' || g.state === 'closed' && g.askedAt;
 /** 按钮跟着声音动：每秒 12 次只改一个变量，画画时不抢主线程。量不到音量（系统朗读、浏览器听写）就给一个中间值 */
@@ -262,7 +262,7 @@ function saveFail(e, stuck) {
 }
 function savedOK() { badSave = false; const s = $('saved'); if (s.className) { s.className = ''; s.textContent = ''; } if (saveNote) { if (sticky?.text === saveNote) sticky = null; if ($('toast').firstElementChild.textContent === saveNote) $('toast').hidden = true; saveNote = ''; } }
 board.on(({ type, op }) => {
-  syncDock(); if (type === 'load' || !meta) return; if (type === 'do' && op.upd.length) { shifted = true; log.add('move', 1); }
+  syncDock(); if (type === 'load' || !meta) return; if (type === 'do' && op.upd.length && op.how !== 'type') { shifted = true; log.add('move', 1); }
   const put = new Map(op.add.map(o => [o.id, o])); for (const u of op.upd) { const o = board.map.get(u.id); if (o) put.set(o.id, o); }
   store.write(meta.id, [...put.values()], op.del.map(o => o.id).filter(i => !board.map.has(i))); saveMeta(900); showSaved();
 });
@@ -273,7 +273,7 @@ function showSaved() {
   svT = setInterval(() => { const s = $('saved'); if (store.pending) { if (!slow && performance.now() - t0 > 4000) { slow = true; if (!s.className) s.textContent = '保存中'; } return; } clearInterval(svT); svT = 0; if (slow || s.className) { s.className = ''; s.textContent = '已保存'; setTimeout(() => { if (s.textContent === '已保存') s.textContent = ''; }, 1500); } }, 300);
 }
 async function leave() { if (!ready) return; try { snap(); await writeMeta(); await store.flush(); } catch (e) { saveFail(e); } }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { leave(); if (on) log.add('live', 0, 'away', log.now() - liveAt); log.hide(); } else { const long = log.show(); if (on) { liveAt = log.now(); if (long) opened(); wake(true); } } }); addEventListener('pagehide', () => { leave(); log.bye(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { typing.done(false, true); leave(); if (on) log.add('live', 0, 'away', log.now() - liveAt); log.hide(); } else { typing.safe(); const long = log.show(); if (on) { liveAt = log.now(); if (long) opened(); wake(true); } } }); addEventListener('pagehide', () => { typing.done(false, true); leave(); log.bye(); });
 addEventListener('error', e => { if (e.error) log.bug(e.error, `${e.filename}:${e.lineno}`); }); addEventListener('unhandledrejection', e => { if (e.reason?.code !== 'aborted' && e.reason?.name !== 'AbortError') log.bug(e.reason); });
 
 /* ---------- 画板 ---------- */
@@ -282,13 +282,13 @@ const kept = new Map();                 // 离开时还没存上的画板：id �
 const read = id => store.objs(id).catch(e => { if (!kept.has(id)) throw e; return kept.get(id); });
 async function openBoard(m, given) {
   const n = ++turn, left = ready && leave(); if (!given) await left; const objs = given || await read(m.id); if (n !== turn) return;          // 先读到新的再放下旧的：读不出来时，眼前这张还能接着画
-  tools.finish(); untip(); ready = false; setLive(false, true); ai.stop(); tools.cancel(); tools.clearSel(); closePops(); if (meta?.id !== m.id) line.input.value = '';      // 没发出去的半句话，不带到另一张画板
-  if (meta) store.pending ? kept.set(meta.id, board.objs) : kept.delete(meta.id); meta = m; trail.length = 0; perc.reset(); layer.marks = []; ai.log = [];
+  typing.done(); tools.finish(); untip(); ready = false; setLive(false, true); ai.stop(); tools.cancel(); tools.clearSel(); closePops(); if (meta?.id !== m.id) line.input.value = '';      // 没发出去的半句话，不带到另一张画板
+  onLand = null; if (meta) store.pending ? kept.set(meta.id, board.objs) : kept.delete(meta.id); meta = m; trail.length = 0; perc.reset(); layer.marks = []; ai.log = [];
   let st = {}; try { st = JSON.parse(m.ai || '{}'); } catch { /* 旧数据损坏时忽略导师的记录，不影响画 */ }
   board.load(objs); posed = null; ai.tutor.load(st.tutor); line.clear(); fresh.clear();
   carry = null; const notes = (st.marks || []).filter(k => k.kind === 'write').flatMap(k => k.parts.map(unpack)).filter(o => o?.k === 'text' && !board.map.has(o.id)); if (notes.length) { carry = st.marks.filter(k => k.kind === 'write'); for (const o of notes) { o.z = board.topZ(); delete o.slip; relayout(o); } board.do({ add: notes }); board.undoS = []; }      // 以前他要它写的便签，现在就是图上的字
   flying++; if (m.cam) cam.set(m.cam); else { const b = perc.bounds(); cam.set(b ? fitBoard(b, 0.86, 1.4) : new Camera()); }
-  $('boardName').textContent = m.name; document.title = m.name + ' · 无涯画板'; ready = true; snapRev = m.pic ? board.rev : -1; syncDock(); syncAI(); rnd.bump(); placeBars();
+  $('boardName').textContent = m.name; document.title = m.name + ' · 无涯画板'; ready = true; snapRev = m.pic ? board.rev : -1; syncDock(); syncAI(); typing.rescue(); rnd.bump(); placeBars();
   rnd.whenFresh(() => setTimeout(() => { if (meta === m) { cfg.board = m.id; saveC(); } }, 1000));        // 画出来、也没卡住，才记成下次要打开的：坏文件不会让下次也打不开
 }
 async function newBoard(name, objs = [], c = null) {

@@ -46,7 +46,7 @@ const REFEREE = () => {
     const bad = /\bundefined\b|\bNaN\b|\[object |\bnull\b/.exec([$('#line'), $('#toast'), $('#setBody'), $('#status'), $('#ruler')].filter(Boolean).map(e => e.innerText).join(' ')); if (bad) broke('不许把程序内部的字露给用户', bad[0]);
     // 4 版面：不许横着撑出去；没有弹窗时画布正中点得到
     if (document.documentElement.scrollWidth > innerWidth + 1 || document.scrollingElement.scrollTop) broke('版面不许撑破或滚走', document.documentElement.scrollWidth + '>' + innerWidth);
-    if (!D.length) { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (e && !e.closest('#stage, #line, #toast, #wheel, #ai, #ruler, #zoomMenu, #selbar, #lost, #empty, #top')) broke('不许有看不见的东西挡住画布', e.outerHTML.slice(0, 120)); }
+    if (!D.length) { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (e && !e.closest('#stage, #line, #toast, #wheel, #ai, #ruler, #zoomMenu, #selbar, #typing, #lost, #empty, #top')) broke('不许有看不见的东西挡住画布', e.outerHTML.slice(0, 120)); }
     // 5 关掉就是关掉：一秒以后不许再收音、出声、发东西
     if (on) offAt = 0; else { offAt ||= now; if (now - offAt > 1000) { if (window.__live.size) broke('关掉对话后不许还在收音'); const x = window.__spoke.findLast(s => s[1] !== '能听到我说话吗？'); if (x?.[0] > offAt + 1000) broke('关掉对话后不许再出声', x[1]); if (window.__sent > offAt + 1000) broke('关掉对话后不许再发东西'); } heard = null; }
     // 6 说了话就要有回应：看得见或听得见，都算
@@ -58,6 +58,8 @@ const REFEREE = () => {
     if (st === 'thinking' || st === 'connecting') { stuck ||= now; if (now - stuck > 25e3) broke('不许一直停在“在想”', st); } else stuck = 0;
     // 8 朗读坏了也不许把耳朵一直堵着
     const mute = on && !D.length && !window.__sounding() && ears?.hushed(); if (mute) { hush ||= now; if (now - hush > 5000) broke('没有声音时不许一直堵着耳朵', '已经 5 秒'); } else hush = 0;
+    // 10 正打着字就不出小工具；选中的东西得真的在；没打字时不许藏着哪一段
+    const TB = mod?.tools, ty = $('#typing'); if (TB) { if (ty && !ty.hidden && !$('#selbar').hidden) broke('打字时小工具要收起来'); if (TB.sel && !TB.cur && !TB.selObjs().length) broke('选中的东西已经没了，选框还在'); if (ty?.hidden && !TB.cur && mod.rnd.hidden) broke('没在打字，却藏着一段字'); }
     // 9 念不出来也有个头：一句最多等 8 秒（换一个声音再试），连着两句念不出就歇一分钟，不许一直“正要念”
     const wait = on && !window.__sounding() && mod?.ai?.mouth?.speaking; if (wait) { hold ||= now; if (now - hold > 18e3) broke('念不出来不许一直等着', '已经 18 秒'); } else hold = 0;
   }, 100);
@@ -71,6 +73,7 @@ const ACT = {
   选: async (p, a) => { await p.evaluate(([s, i, v]) => { const e = document.querySelectorAll(s)[i]; if (e?.options?.length && e.checkVisibility()) { e.selectedIndex = v % e.options.length; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } }, [a.sel, a.i || 0, a.v]); },
   按键: async (p, a) => { await p.keyboard.press(a.key).catch(() => { }); },
   打字: async (p, a) => { await p.keyboard.insertText(a.text).catch(() => { }); },
+  圈: async (p, a) => { await p.evaluate(async ([P, t]) => { (await import('/src/main.js')).tools.set('tool', 'lasso'); window.pen(P, t); }, [a.P, a.type]); if (a.then) await p.click(a.then, { timeout: 400 }).catch(() => { }); if (a.text) await p.keyboard.insertText(a.text); },
   画: async (p, a) => { await p.evaluate(([P, t]) => window.pen(P, t), [a.P, a.type]); },
   乱点画布: async (p, a) => { await p.mouse.click(a.x, a.y, { clickCount: a.n }).catch(() => { }); },
   滚: async (p, a) => { await p.mouse.move(a.x, a.y); if (a.zoom) await p.keyboard.down('Control'); await p.mouse.wheel(a.dx, a.dy); if (a.zoom) await p.keyboard.up('Control'); },
@@ -81,7 +84,7 @@ const ACT = {
   切走再回来: async p => { await p.evaluate(async () => { const set = v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (v ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }; set(true); await new Promise(r => setTimeout(r, 60)); set(false); }); },
   等: async (p, a) => { await p.waitForTimeout(a.ms); },
 };
-const say = a => ({ 点: () => `点${a.name || a.sel}`, 连点: () => `连点 ${a.n} 下${a.name || a.sel}`, 选: () => `在${a.name || a.sel}里换一项`, 按键: () => `按 ${a.key}`, 打字: () => `敲入“${[...a.text].slice(0, 12).join('')}”`, 画: () => `画一笔（${a.type}）`, 乱点画布: () => `在画布上点 ${a.n} 下`, 滚: () => (a.zoom ? '缩放' : '平移'), 拖: () => '拖一下', 转屏: () => `屏幕变成 ${a.w}×${a.h}`, 说: () => `${a.polite ? '等它说完，' : ''}对着麦克风说“${a.text}”`, 模型改成: () => `（模型这时回：${a.v}）`, 朗读改成: () => `（系统朗读这时：${a.v}）`, 断网: () => (a.v ? '（断网）' : '（恢复网络）'), 网速: () => `（网络延迟 ${a.ms} 毫秒）`, 切走再回来: () => '切走再回来', 等: () => `等 ${a.ms} 毫秒` })[a.k]();
+const say = a => ({ 点: () => `点${a.name || a.sel}`, 连点: () => `连点 ${a.n} 下${a.name || a.sel}`, 选: () => `在${a.name || a.sel}里换一项`, 按键: () => `按 ${a.key}`, 打字: () => `敲入“${[...a.text].slice(0, 12).join('')}”`, 圈: () => `套选圈一下${a.then ? '，点' + { '#sType': '打字', '#sDup': '复制', '#sDel': '删除' }[a.then] : ''}${a.text ? '，敲入“' + [...a.text].slice(0, 8).join('') + '”' : ''}`, 画: () => `画一笔（${a.type}）`, 乱点画布: () => `在画布上点 ${a.n} 下`, 滚: () => (a.zoom ? '缩放' : '平移'), 拖: () => '拖一下', 转屏: () => `屏幕变成 ${a.w}×${a.h}`, 说: () => `${a.polite ? '等它说完，' : ''}对着麦克风说“${a.text}”`, 模型改成: () => `（模型这时回：${a.v}）`, 朗读改成: () => `（系统朗读这时：${a.v}）`, 断网: () => (a.v ? '（断网）' : '（恢复网络）'), 网速: () => `（网络延迟 ${a.ms} 毫秒）`, 切走再回来: () => '切走再回来', 等: () => `等 ${a.ms} 毫秒` })[a.k]();
 /** 每一轮的脾气不一样：有的老在说话，有的专门连点，有的专门画。一直平均着来，难得连着撞到同一处 */
 const MOODS = { 话痨: { 说: 30, 等: 22, 点: 10, 模型: 14, 朗读: 5, 网: 4, 画: 5 }, 手快: { 点: 70, 键: 12, 字: 8, 画: 4, 屏: 3 }, 画家: { 画: 45, 键: 12, 点: 18, 滚: 12, 拖: 6, 说: 5 }, 什么都来: { 点: 34, 说: 14, 等: 7, 模型: 6, 朗读: 3, 网: 4, 画: 9, 键: 8, 字: 5, 滚: 5, 拖: 2, 屏: 3 } };
 const mood = seed => Object.keys(MOODS)[seed % 4];
@@ -90,6 +93,7 @@ async function pick(p, r, w) {
   const of = L => L[Math.floor(r() * L.length)], { width: W, height: H } = p.viewportSize(), px = () => Math.round(20 + r() * (W - 40)), py = () => Math.round(20 + r() * (H - 40)); let x = r() * Object.values(w).reduce((a, b) => a + b), k = ''; for (const [n, v] of Object.entries(w)) { k = n; if ((x -= v) < 0) break; }
   if (k === '点') { const L = await p.evaluate(sel => { const A = [...document.querySelectorAll(sel)], out = []; A.forEach((e, i) => { if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return; const s = e.id ? '#' + e.id : sel; out.push({ sel: s, i: e.id ? 0 : i, tag: e.tagName, name: `“${(e.getAttribute('aria-label') || e.title || e.innerText || e.placeholder || e.id || '').trim().slice(0, 14)}”` }); }); return out; }, HIT); if (!L.length) return { k: '按键', key: 'Escape' }; const { tag, ...e } = of(L); return tag === 'SELECT' ? { k: '选', ...e, v: Math.floor(r() * 9) } : r() < .4 ? { k: '连点', ...e, n: 2 + Math.floor(r() * 4) } : { k: '点', ...e }; }
   if (k === '说') return { k: '说', text: of(WORDS), ms: 420, polite: r() < .75, rest: of([0, 800, 900, 1500]) }; if (k === '模型') return { k: '模型改成', v: of(Object.keys(MODEL)) }; if (k === '朗读') return { k: '朗读改成', v: of(VOICE) }; if (k === '网') return r() < .5 ? { k: '断网', v: r() < .4 } : { k: '网速', ms: of([0, 0, 300, 1500]) };
+  if (k === '画' && r() < .45) { const X = px(), Y = py(), A = 30 + r() * 200, B = 20 + r() * 120, then = of(['', '#sType', '#sType', '#sDup', '#sDup', '#sDel']); return { k: '圈', type: of(['pen', 'touch', 'mouse']), P: Array.from({ length: 25 }, (_, i) => [Math.round(X + A * Math.cos(i / 4)), Math.round(Y + B * Math.sin(i / 4))]), then, text: then === '#sType' && r() < .8 ? of(['打在画布上', ...ODD]) : '' }; }
   if (k === '画') { const X = px(), Y = py(); return { k: '画', type: of(['pen', 'pen', 'touch', 'mouse']), P: Array.from({ length: 2 + Math.floor(r() * 8) }, (_, i) => [Math.round(X + i * 14 * (r() - .2)), Math.round(Y + i * 10 * (r() - .5))]) }; }
   if (k === '键') return r() < .25 ? { k: '乱点画布', x: px(), y: py(), n: 1 + Math.floor(r() * 3) } : { k: '按键', key: of(['Escape', 'Escape', 'Enter', 'Tab', 'Space', 'Control+z', 'Control+Shift+z', 'Delete', 'Backspace', 'ArrowDown', 'v', 'e']) }; if (k === '字') return { k: '打字', text: of(ODD) }; if (k === '滚') return { k: '滚', x: px(), y: py(), dx: Math.round((r() - .5) * 900), dy: Math.round((r() - .5) * 900), zoom: r() < .5 }; if (k === '拖') return { k: '拖', x: px(), y: py(), x2: px(), y2: py() };
   if (k === '屏') { if (r() < .4) return { k: '切走再回来' }; const [w, h] = of([[1180, 820], [820, 1180], [390, 844], [667, 375], [1440, 900]]); return { k: '转屏', w, h }; } return { k: '等', ms: of([300, 1200, 2500, 4000]) };

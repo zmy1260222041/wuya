@@ -119,7 +119,7 @@ export function unpack(o) {
     if (!(q.s > 1 / DEEP && q.s < DEEP) || ![q.x, q.xl, q.y, q.yl].every(v => Math.abs(v) < WORLD)) return null;
     if (o.ai) q.ai = 1;
     if (q.k === 'ink') { q.pts = unb64(o.pts); if (q.pts.length < 3 || q.pts.length % 3 || !q.pts.every((v, i) => near(v) && (i % 3 < 2 || v >= 0))) return null; q.bb = inkBox(q.pts); }
-    else { q.text = String(o.text || ''); q.w = clamp(num(o.w, 240), 20, 4000); q.fs = clamp(num(o.fs, 18), 4, 200); const b = o.bb; q.bb = Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(v) && near(v)) && b[0] < b[2] && b[1] < b[3] ? b.slice() : [0, 0, q.w, q.fs * 1.5]; }
+    else { q.text = String(o.text || ''); q.w = clamp(num(o.w, 240), 20, 4000); q.fs = clamp(num(o.fs, 18), 4, 200); if (Array.isArray(o.br) && o.br.every((v, i, A) => Number.isInteger(v) && v > (i ? A[i - 1] : 0) && v < q.text.length)) q.br = o.br.slice(); const b = o.bb; q.bb = Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(v) && near(v)) && b[0] < b[2] && b[1] < b[3] ? b.slice() : [0, 0, q.w, q.fs * 1.5]; }
     return q;
   } catch { return null; }
 }

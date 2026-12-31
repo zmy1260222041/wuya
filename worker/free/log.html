@@ -64,7 +64,7 @@ const CALL = { look: '导师在后台看了一遍图', guide: '导师看图，�
 const ERR = { quota: '免费次数或额度用完了', auth: 'key 不能用', config: '模型设置不对', network: '连不上网或服务', mic: '麦克风或听写没开成', closed: '连接中途断了', server: '模型正忙或出错', save: '画板没存上', boot: '页面没打开', do: '有一步操作没成功' };
 const zoom = n => (n < 1 ? '不到 1%' : n < 1000 ? n + '%' : n < 1e6 ? Math.round(n / 100) + ' 倍' : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} 万倍`), took = d => (d >= 3000 ? `，用了 ${span(d)}` : ''), many = (n, s) => (n > 1 ? `${s} ${n} 次` : s);
 const SAY = {
-  open: (n, d, x) => (x === 'back' ? '回来接着用' : '打开了无涯'), draw: (n, d, x) => `用${BY[x] || '笔'}画了 ${n} 笔${took(d)}`, erase: n => many(n, '擦除'), move: n => many(n, '移动或旋转选中的内容'), copy: n => many(n, '复制选中的内容'), remove: n => many(n, '删除选中的内容'), undo: n => many(n, '撤销'), redo: n => many(n, '重做'),
+  open: (n, d, x) => (x === 'back' ? '回来接着用' : '打开了无涯'), draw: (n, d, x) => `用${BY[x] || '笔'}画了 ${n} 笔${took(d)}`, erase: n => many(n, '擦除'), move: n => many(n, '移动或旋转选中的内容'), copy: n => many(n, '复制选中的内容'), text: () => '在画布上打了一段字', remove: n => many(n, '删除选中的内容'), undo: n => many(n, '撤销'), redo: n => many(n, '重做'),
   view: (n, d) => `移动、缩放画面${took(d)}，停在 ${zoom(n)}`, jump: () => '跳到别处看', tool: (n, d, x) => `换成${TOOL[x] || '别的工具'}`, style: () => '换了颜色或粗细', board: (n, d, x) => BOARD[x] || '动了画板', live: (n, d, x) => (n ? '打开了实时对话' : `${{ auto: '实时对话自己停了', away: '切走时对话还开着' }[x] || '关掉了实时对话'}，这一段 ${span(d)}`),
   ask: () => '导师问了一句', poke: () => '圈住一块，让导师看这里', say: () => '说了一句话',
   heard: (n, d, x) => (x === 'miss' ? '说了一句，听写没成' : `${x === 'none' ? '有声音，但没听出话来' : '听到一句'}${n ? `，说了 ${sec(n)}` : ''}${d ? `，说完 ${sec(d)}变成字${{ here: '（在他设备上听写）', net: '（中转听写）', own: '（用他自己的 key 听写）' }[x] || ''}` : ''}`),

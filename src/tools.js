@@ -24,9 +24,9 @@ export function hitTest(board, cam, x, y, pad = 12) {
 export class Tools {
   constructor(board, cam, rnd, opt) {
     Object.assign(this, { board, cam, rnd, opt }); // opt: {tool,color,size,eraser,eraseWhole}
-    this.cur = null; this.sel = null; this.hov = null; this.ghost = null;
-    this.onSelect = () => {}; this.onStroke = () => {}; this.onTap = () => false; this.onPoke = () => {};
-    board.on(e => { if (this.sel && (e.type === 'undo' || e.type === 'redo' || e.type === 'load' || e.op.del.length)) this.reselect(); });
+    this.cur = null; this.sel = null; this.hov = null; this.ghost = null; this.area = null; this.copying = false;      // area：圈出来的空白，记的是世界坐标。copying：点了“复制”，正等他圈要复制的内容
+    this.onSelect = () => {}; this.onStroke = () => {}; this.onTap = () => false; this.onPoke = () => {}; this.onCopied = () => {};
+    board.on(e => { if (e.type === 'load') this.area = null, this.copying = false; if (this.sel && (e.type === 'undo' || e.type === 'redo' || e.type === 'load' || e.op.del.length)) this.reselect(); });
   }
   /** 换工具从下一笔起生效：手上正画着、擦着的照常做完，不能因为另一只手点了一下就整笔丢掉 */
   set(k, v) { this.opt[k] = v; if (k === 'tool') { if (!/^(pen|eraser)$/.test(this.cur?.t)) this.cancel(); if (v !== 'lasso') this.clearSel(); } this.hov = null; this.rnd.touch(true); }
@@ -37,7 +37,7 @@ export class Tools {
       const m = this.selHit(p.x, p.y);
       if (m) return this.beginXf(m, p);
       this.clearSel(); if (this.opt.tool !== 'lasso') return;
-    }
+    } else if (this.area && !this.copying) this.clearSel();
     const T = this.opt.tool;
     if (T === 'pen') this.cur = { t: 'pen', o: this.cam.world(p.x, p.y), x0: p.x, y0: p.y, s: 1 / this.cam.z, color: this.opt.color, size: this.opt.size, pts: [0, 0, this.rad(p, 0, this.opt.size)], raw: p, sx: 0, sy: 0, dist: 0 };
     else if (T === 'eraser') { this.cur = { t: 'eraser', last: p, any: false }; this.erase(p, p); this.rnd.touch(true); }
@@ -124,37 +124,48 @@ export class Tools {
   endLasso(c, p) {
     const L = c.L; let per = 0;
     for (let i = 2; i < L.length; i += 2) per += Math.hypot(L[i] - L[i - 2], L[i + 1] - L[i - 1]);
-    if (per < 12) { if (!this.onTap(p.x, p.y, p.type)) { const o = hitTest(this.board, this.cam, p.x, p.y, 16); this.select(o ? [o] : []); } return; }
+    if (per < 12) { if (this.onTap(p.x, p.y, p.type)) return; const o = hitTest(this.board, this.cam, p.x, p.y, 16); if (o && this.copying) this.copyInto([o]); else this.select(o ? [o] : []); return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < L.length; i += 2) { x0 = Math.min(x0, L[i]); x1 = Math.max(x1, L[i]); y0 = Math.min(y0, L[i + 1]); y1 = Math.max(y1, L[i + 1]); }
     const inside = (x, y) => { let r = false; for (let i = 0, j = L.length - 2; i < L.length; j = i, i += 2) if ((L[i + 1] > y) !== (L[j + 1] > y) && x < (L[j] - L[i]) * (y - L[i + 1]) / (L[j + 1] - L[i + 1]) + L[i]) r = !r; return r; };
-    const hit = [];
+    const hit = []; let near = false;      // near：碰到了东西，但没圈全
     for (const o of this.board.objs) {
       const b = screenBox(o, this.cam); if (b[0] > x1 || b[2] < x0 || b[1] > y1 || b[3] < y0) continue;
       const v = objView(o, this.cam); let n = 0, m = 0;
       const test = (x, y) => { m++; if (inside(v.tx + x * v.a - y * v.b, v.ty + x * v.b + y * v.a)) n++; };
       if (o.k === 'text') { const B = o.bb; for (let i = 0; i < 9; i++) test(B[0] + (B[2] - B[0]) * (i % 3) / 2, B[1] + (B[3] - B[1]) * Math.floor(i / 3) / 2); }
       else { const f = flatten(o.pts, Math.max(1e-3, Math.min(1, v.k))); for (let i = 0; i < f.length; i += 3) test(f[i], f[i + 1]); }
-      if (n / m >= 0.55) hit.push(o);
+      if (n / m >= 0.55) hit.push(o); near ||= n > 0;
     }
-    this.select(hit);
+    if (this.copying && hit.length) return this.copyInto(hit); if (this.copying && near) { this.onSelect(null); return this.rnd.touch(true); }      // 差一点没圈全：接着等他再圈
+    if (hit.length || x1 - x0 < 28 || y1 - y0 < 20) return this.select(hit);
+    this.clearSel(); const m = this.cam.world((x0 + x1) / 2, (y0 + y1) / 2), z = this.cam.z, X = (x0 + x1) / 2, Y = (y0 + y1) / 2; this.area = { ...m, hw: (x1 - x0) / 2 / z, hh: (y1 - y0) / 2 / z, z, L: L.map((v, i) => v - (i % 2 ? Y : X)) }; this.onSelect(null); this.rnd.touch(true);      // 圈的是空白
+  }
+  /** 点“复制”：接下来圈到的内容，照原样放进这块空白。再点一次就算了 */
+  armCopy(on = !this.copying) { this.copying = on && !!this.area; this.onSelect(null); this.rnd.touch(true); }
+  /** 放进空白正中。看上去多大就还是多大：从别的深浅复制来的，跟着换算 */
+  copyInto(objs) {
+    const a = this.area, z = this.cam.z, k = z / a.z, top = this.board.topZ(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const o of objs) { const b = screenBox(o, this.cam); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); } const m = this.cam.world((x0 + x1) / 2, (y0 + y1) / 2);
+    const add = objs.map((o, i) => { const q = { ...o, id: uid(), z: top + i, s: o.s * k }; [q.x, q.xl] = ddAdd(a.x, a.xl, ddSub(o.x, o.xl, m.x, m.xl) * k); [q.y, q.yl] = ddAdd(a.y, a.yl, ddSub(o.y, o.yl, m.y, m.yl) * k); return q; });
+    this.area = null; this.copying = false; this.board.do({ add }, { how: 'copy' }); this.onCopied(a, add);
   }
   select(objs) {
     if (!objs.length) return this.clearSel();
     const c = this.cam.world(this.cam.w / 2, this.cam.h / 2); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const o of objs) { const b = screenBox(o, this.cam); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
     const z = this.cam.z, m = this.cam.world((x0 + x1) / 2, (y0 + y1) / 2) || c;
-    this.sel = { ids: new Set(objs.map(o => o.id)), ...m, hw: (x1 - x0) / 2 / z, hh: (y1 - y0) / 2 / z, r: 0 };
+    this.area = null; this.copying = false; this.sel = { ids: new Set(objs.map(o => o.id)), ...m, hw: (x1 - x0) / 2 / z, hh: (y1 - y0) / 2 / z, r: 0 };
     this.onSelect(this.sel); this.rnd.touch(true);
   }
   reselect() { const L = [...this.sel.ids].map(i => this.board.map.get(i)).filter(Boolean); this.select(L); }
-  clearSel() { if (!this.sel) return; this.sel = null; this.onSelect(null); this.rnd.touch(true); }
+  clearSel() { if (!this.sel && !this.area) return; this.sel = this.area = null; this.copying = false; this.onSelect(null); this.rnd.touch(true); }
   selObjs() { return this.sel ? this.board.objs.filter(o => this.sel.ids.has(o.id)) : []; }
   remove() { const L = this.selObjs(); this.clearSel(); this.board.do({ del: L }); }
   duplicate() {
     const L = this.selObjs(), d = 22 / this.cam.z, z = this.board.topZ();
     const add = L.map((o, i) => { const q = { ...o, id: uid(), z: z + i }; [q.x, q.xl] = ddAdd(o.x, o.xl, d); [q.y, q.yl] = ddAdd(o.y, o.yl, d); return q; });
-    this.board.do({ add }); this.select(add);
+    this.board.do({ add }, { how: 'copy' }); this.select(add);
   }
 
   /** 选框在屏幕上的几何，含进行中的变换 */
@@ -224,6 +235,11 @@ export class Tools {
         ctx.save(); ctx.translate(x + c.dx * z, y + c.dy * z); ctx.rotate(c.rot); ctx.translate(-x, -y); ctx.drawImage(G.bmp, 0, 0, this.cam.w, this.cam.h); ctx.restore();
       } else for (const o of G.L) { if (o.k === 'ink') inkPath(o, objView(o, this.cam).k); paint(ctx, c?.t === 'xf' ? { ...o, ...this.xfObj(o, this.sel, c) } : o, this.cam, d, this.rnd.dark); }
       ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    const A = this.area;
+    if (A) {
+      const k = this.cam.z / A.z, X = this.cam.sx(A.x, A.xl), Y = this.cam.sy(A.y, A.yl); ctx.beginPath(); for (let i = 0; i < A.L.length; i += 2) ctx.lineTo(X + A.L[i] * k, Y + A.L[i + 1] * k); ctx.closePath();
+      ctx.fillStyle = this.rnd.dark ? 'rgba(141,180,242,.1)' : 'rgba(31,78,156,.05)'; ctx.fill('evenodd'); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.stroke(); ctx.setLineDash([]);
     }
     const g = this.selGeo();
     if (g) {

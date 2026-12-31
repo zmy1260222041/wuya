@@ -81,7 +81,7 @@ export const logKey = env => { const k = String(env.LOG_KEY || '').trim(); retur
 // 一个动作是 [从打开算起第几毫秒, 名字, 个数, 用了几毫秒, 字眼]。右边是可以带的字眼，空的不带。加一种动作，这里、src/log.js 的说明、log.html 的说法要一起改
 const RUN = ['look', 'guide', 'read', 'check', 'reply', 'delegate', 'hear', 'none'];
 export const ACTS = {
-  open: ['new', 'back'], draw: ['pen', 'touch', 'mouse'], erase: [], move: [], copy: [], remove: [], undo: [], redo: [], view: [], jump: [], tool: ['pen', 'eraser', 'lasso'], style: [],
+  open: ['new', 'back'], draw: ['pen', 'touch', 'mouse'], erase: [], move: [], copy: [], text: [], remove: [], undo: [], redo: [], view: [], jump: [], tool: ['pen', 'eraser', 'lasso'], style: [],
   board: ['new', 'open', 'remove', 'rename', 'backup', 'import'], live: ['own', 'auto', 'away'], ask: [], poke: [], say: [], type: [], call: RUN,
   // heard：听到一句。个数是他说了几毫秒，用时是从说完到变成字。here 在他设备上听写的，net 中转听写的，own 用他自己的 key 听写的，none 有声音但没有话，miss 没听成
   // turn：这一句的下场，用时是从他说完到有回应。said 导师说的话，local 程序替它回的一句，aside 像是在跟旁边的人说话、没有接，join 他接着又说了一句、两句一起答，none 什么都没有，fail 出错

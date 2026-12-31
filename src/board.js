@@ -4,7 +4,7 @@ let n = 0;
 export const uid = () => Date.now().toString(36) + (n++ % 46656).toString(36).padStart(3, '0') + Math.random().toString(36).slice(2, 5);
 
 /** 可持久化字段；下划线开头的是运行时缓存 */
-const KEEP = ['id', 'k', 'x', 'xl', 'y', 'yl', 's', 'r', 'z', 'c', 'pts', 'bb', 'text', 'w', 'fs', 'ai'];
+const KEEP = ['id', 'k', 'x', 'xl', 'y', 'yl', 's', 'r', 'z', 'c', 'pts', 'bb', 'text', 'w', 'fs', 'br', 'ai'];
 export function plain(o) { const q = {}; for (const f of KEEP) if (o[f] !== undefined) q[f] = o[f]; return q; }
 
 /** 新建墨迹物体。origin 为世界坐标，pts 为局部坐标 [x,y,r]* */
@@ -38,8 +38,8 @@ export class Board {
     this.emit({ type, op });
   }
   /** 执行并记入撤销栈。op: {add?,del?,upd?:[{id,a,b}]} */
-  do(op, { merge = false } = {}) {
-    op = { add: op.add || [], del: op.del || [], upd: op.upd || [] };
+  do(op, { merge = false, how = '' } = {}) {      // how：type 打的字，copy 复制来的。导师靠它分清是不是他新写的
+    op = { add: op.add || [], del: op.del || [], upd: op.upd || [], ...(how && { how }) };
     if (!op.add.length && !op.del.length && !op.upd.length) return;
     if (merge && this.undoS.length) mergeOp(this.undoS[this.undoS.length - 1], op);
     else { this.undoS.push(op); if (this.undoS.length > 300) this.undoS.shift(); }

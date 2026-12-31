@@ -23,6 +23,6 @@ test('一字不差地又说一遍，和说了句新的，记的一样；说完�
 });
 test('开着对话走开四十分钟再回来：算新的一次来访，照样写明开着哪几样、有没有出声', () => {
   const vis = pull(/(document\.addEventListener\('visibilitychange'.*?\}\);) addEventListener/, '切走切回那句'), start = pull(/\n  (on = true; .*?) tuning = cfg\.hear;/, '打开那句'), def = pull(/\n(const opened = .*)/, 'opened'); let hidden = false, on2 = () => { }, T = 0; const seen = []; const log = { now: () => T, add: (k, n = 0, x = '') => seen.push(k + ':' + x), hide() { }, show: () => true, t0: 0 }, doc = { get hidden() { return hidden; }, addEventListener: (_, f) => { on2 = f; } };
-  const A = new Function('log', 'cfg', 'document', 'leave', 'wake', `let on = false, sounded = '', liveAt = 0; ${def}\n${vis}\nreturn { open() { ${start} }, h: { ${HOOKS}\n } };`)(log, { hear: true, voiceOn: true, brain: 'free' }, doc, () => { }, () => { }), ok = () => A.h.voiced({ ok: true, wait: 9, ms: 9 });
+  const A = new Function('log', 'cfg', 'document', 'leave', 'wake', `let on = false, sounded = '', liveAt = 0; const typing = { done() { }, safe() { } }; ${def}\n${vis}\nreturn { open() { ${start} }, h: { ${HOOKS}\n } };`)(log, { hear: true, voiceOn: true, brain: 'free' }, doc, () => { }, () => { }), ok = () => A.h.voiced({ ok: true, wait: 9, ms: 9 });
   A.open(); ok(); ok(); assert.deepEqual(seen, ['live:', 'mode:both', 'voice:ok']); hidden = true; on2(); hidden = false; seen.length = 0; on2(); ok(); ok(); assert.deepEqual(seen, ['live:', 'mode:both', 'voice:ok']);
 });
